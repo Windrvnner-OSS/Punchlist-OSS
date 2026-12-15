@@ -62,6 +62,19 @@ describe('memory sections', () => {
     expect(addSection(text, 'a\nb', 'x')).toMatchObject({ ok: false });
   });
 
+  it('refuses a heading that more than one section holds, as Claude refuses a non-unique match', () => {
+    const twice = '## A\n## A\nx\n';
+    const result = replaceSection(twice, { heading: 'A', shown: 'x\n' }, 'y');
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('More than one') });
+    expect(removeSection(twice, { heading: 'A', shown: '' })).toMatchObject({ ok: false });
+  });
+
+  it('refuses a second operation on a section the first one changed', () => {
+    const first = renameSection(text, price, 'Terms');
+    if (!first.ok) throw new Error(first.reason);
+    expect(replaceSection(first.text, price, 'x')).toMatchObject({ ok: false });
+  });
+
   it('stays the same size over repeated operations at scale', () => {
     const body = `${'x'.repeat(2000)}\n`;
     let held = '';

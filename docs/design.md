@@ -200,7 +200,8 @@ refused. Read the topic again before you retry.
   answers with operations: add a section, replace its text, rename it, or remove it. The model names the sections.
   Code applies the operations in order. An exact repeat of a section changes nothing. An operation is refused, with
   its reason, when it names a section that is missing, adds or renames onto a heading that exists, holds a line that
-  starts with `## `, or names a section whose text changed since the lookup read it. The other operations still apply.
+  starts with `## `, names a heading that more than one section holds, or names a section whose text changed since the
+  lookup read it. Text before the first `##` line is not shown to the model and is never changed. The other operations still apply.
 - The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
   `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.

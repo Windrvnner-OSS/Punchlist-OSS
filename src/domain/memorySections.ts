@@ -46,7 +46,9 @@ function badBody(body: string): string | undefined {
 
 /** Find the section a target names, or say why not. */
 function find(parts: Sections, { heading, shown }: Target): MemorySection | string {
-  const held = parts.sections.find((section) => section.heading === heading);
+  const matches = parts.sections.filter((section) => section.heading === heading);
+  if (matches.length > 1) return `More than one section is headed "${heading}"`;
+  const [held] = matches;
   if (!held) return `No section "${heading}"`;
   return held.text === shown ? held : `Section "${heading}" changed since it was read`;
 }
