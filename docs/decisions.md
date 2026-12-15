@@ -414,7 +414,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   summary of its older requests made by the fast model, followed by the most recent `limits.chatKeepPercent` of its
   messages as written. A summary that cannot be made fails the answer. The summary is saved on the answer as a
   checkpoint and folded into the next one, and a service that compacts itself is also sent a summary first when the
-  chat passes `limits.compactShare` of its input limit. North is sent `truncation_strategy` OFF. The full chat stays
+  chat passes `limits.compactShare` of its input limit. The full chat stays
   saved, and the model can always search it, as written, with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
