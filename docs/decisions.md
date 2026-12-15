@@ -571,7 +571,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A folder's `indexed` count holds only the files indexed. A file tried and not readable is counted in
   `unread`. A run is through with a folder when `indexed + unread` reaches its files, and an unreadable file is still
   read again by later runs (#428, #427).
-- Decision: A known document covers a closed folder only while a PC in use that saw it can open the folder.
+- Decision: A known document covers a closed folder while a PC that saw it can open the folder. A PC's latest reading
+  of a folder stands until that PC reads the folder again, with no age limit. A closed folder that is not in the deal
+  folder on this PC now is not listed, while the deal folder itself is on this PC (#2474).
 - Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
   without retrying on a reduced set (#417).
@@ -695,6 +697,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: A missing current draft stays flagged. The next newest remaining draft by saved order, or the lone
   remaining draft, becomes current. An unknown order among multiple remaining drafts leaves current unset (#1801).
+- Decision: Every draft gone from the room carries a plain-language `notice` in `ListFamilies` and `GetDocument`
+  drafts; the missing current draft's also names the draft now current. Text-mode `families` and `docs` print
+  each notice as a `Warning:` line on stderr. The command still succeeds (#1801).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
   this PC cannot read stays out of this round and is retried on the next round or restart. Other readable pairs
   settle normally. Formats without family text are never nominated. Comparison page loss holds only the comparison

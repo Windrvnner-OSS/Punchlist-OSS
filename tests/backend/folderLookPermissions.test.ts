@@ -240,9 +240,9 @@ it('a PC whose reading is older than a folder, or whose copy does not hold it, d
     hidden = true;
     await office.docs.freshen!('d1');
     await office.docs.settled('d1');
-    // the office's copy without it: still unread
-    expect(unreadPaths(laptop)).toEqual([path.join(vdr, '09 Clean team')]);
+    // the office's copy without it: still unread, as the laptop's own copy has it
     hidden = false;
+    expect(unreadPaths(laptop)).toEqual([path.join(vdr, '09 Clean team')]);
     expect(val(await office.docs.freshen!('d1'))).toBe('running');
     await office.docs.settled('d1');
     // it arrives there: read
@@ -296,8 +296,8 @@ it('a closed folder that is renamed is named by its new name only', async () => 
 }, processTimeout);
 
 it(
-  'a PC that speaks for a folder another may not open keeps speaking for it while nothing changes for over ' +
-  '30 days',
+  'a PC that speaks for a folder another may not open keeps speaking for it however long nothing ' +
+  'changes',
   async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
@@ -324,7 +324,7 @@ it(
   } finally { undo(); setSkew(0); }
 }, processTimeout);
 for (const how of ['renamed', 'removed'] as const) it(
-  `a closed folder named only by a PC no longer used does not hold checks back once it is ${how}`, async () => {
+  `a closed folder ${how} in the data room is not listed`, async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
   for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
@@ -343,12 +343,12 @@ for (const how of ['renamed', 'removed'] as const) it(
     // the laptop is no longer used; the data room renames or removes the folder
     if (how === 'renamed') fs.renameSync(clean, path.join(vdr, '30 Clean team (old)')); else fs.rmSync(clean,
       { recursive: true });
-    // for 30 days the laptop still counts as in use, and the folder as closed to it; after that, not
+    // the laptop's old reading still names the folder, but the folder is not in the data room now: not listed
     for (const day of [0, 1, 2, 31, 32, 60]) {
       setSkew(day * 86_400_000);
       val(await office.docs.freshen!('d1'));
       await office.docs.settled('d1');
-      expect(unreadPaths(office)).toEqual(day < 30 ? [clean] : []);
+      expect(unreadPaths(office)).toEqual([]);
     }
   } finally { undo(); setSkew(0); }
 }, processTimeout);
@@ -362,6 +362,9 @@ it(
   for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
   const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
   let who = 'office'; const undo = bar(() => (who === 'laptop' ? [clean] : []));
+  const realStat = fs.statSync;   // the laptop's own copy still has the folder
+  fs.statSync = ((p, ...a) => Reflect.apply(realStat, fs,
+    [who === 'laptop' && p === clean ? vdr : p, ...a])) as typeof realStat;
   try {
     const office = pc(root, { id: 'office' });
     val(await office.docs.index('d1', [folder(vdr)]));
@@ -373,14 +376,19 @@ it(
     who = 'office'; await office.docs.freshen!('d1'); await office.docs.settled('d1');
     expect(laptop.docs.unread!('d1')).toEqual([]);
     fs.rmdirSync(clean);
-    // only the office's copy loses it (here, the one copy: the laptop is barred from it anyway)
+    // only the office's copy loses it; the laptop's own copy still has it
     expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
+    who = 'laptop';
     expect(unreadPaths(laptop)).toEqual([path.join(vdr, '30 Clean team')]);
     // the laptop, still in use, still may not open it
+    who = 'office';
     expect(val(await office.docs.freshen!('d1'))).toBe('same');
-  } finally { undo(); }
+  } finally {
+    undo();
+    fs.statSync = realStat;
+  }
 }, processTimeout);
-it('a PC in use that may not open a folder keeps counting it as closed while nothing changes for over 30 days',
+it('a PC that may not open a folder keeps counting it as closed however long nothing changes',
   async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');

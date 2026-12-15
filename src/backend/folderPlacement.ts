@@ -6,7 +6,7 @@ import { candidates, deeper, key, profileCandidate, rewrite, ruleFrom, topsOf } 
 import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
-import { needsNativeParentTraversal } from './insideRoot';
+import { insideRoot, needsNativeParentTraversal } from './insideRoot';
 import type { Folder } from './logRepository';
 import { localDataPath, readLocalDataFile, retainLocalData, writeLocalDataFile } from './localDataFile';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -35,6 +35,29 @@ export function isDir(file: string | null): boolean {
     notedUnless(error, 'checking a folder', 'ENOENT', 'ENOTDIR');
     return false;
   }
+}
+
+/**
+ * True only when the folder is not there (ENOENT, ENOTDIR). A refused stat (say EACCES) says nothing about whether
+ * the folder exists, so it is noted and counts as not absent.
+ */
+export function folderIsAbsent(folder: string): boolean {
+  try {
+    fs.statSync(folder);
+    return false;
+  } catch (error) {
+    notedUnless(error, 'checking whether a folder is absent', 'ENOENT', 'ENOTDIR');
+    return isKind(error, 'ENOENT', 'ENOTDIR');
+  }
+}
+
+/**
+ * Whether a closed folder named in a reading is not in the data room now (#2474): the deal folder `top` is on this
+ * PC and the folder is not in it. A deal folder that is not on this PC says nothing, so nothing is dropped then.
+ */
+export function closedFolderAbsent(top: string, rel: string): boolean {
+  const at = insideRoot(top, rel);
+  return isDir(top) && at !== null && folderIsAbsent(at);
 }
 
 /** An absent folder is distinct from a failed inventory access probe. */

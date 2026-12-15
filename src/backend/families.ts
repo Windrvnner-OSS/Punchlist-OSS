@@ -126,7 +126,8 @@ function decidedFamily(decision: FamilyDecision, byId: ReadonlyMap<string, Famil
       ...draft, current: !draft.gone && (current?.includes(draft.docId) ?? false),
     })),
     versions, latestVersionId, lastCompleteVersionId, linked: false, chosen: false, selectedDocId: null,
-    missingLatestVersionId: latestVersionId && latestVersionId !== latest?.id ? latest?.id : undefined,
+    // #1801: kept even when no replacement can be named, so the notice can say no draft is current
+    missingLatestVersionId: latest && latestVersionId !== latest.id ? latest.id : undefined,
   }];
 }
 
