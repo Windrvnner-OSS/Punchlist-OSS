@@ -178,24 +178,38 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   XLS or XLSB log the new workbook beside it), never while it prepares or checks the edit: the native lock
   `.~lock.<file>#` for every format, named beside the real file when the log is a symlink, plus the Office-style
   owner file `~$<file>` for XLSX and ODS (not XLSM, XLS, XLSB or CSV). Both are placed without replacing anything,
-  and every format probes both. One test decides from what a lock file says whether it is ours, on every path: a
-  native lock when its user name, host and profile URL are all present and equal ours (the time is not compared;
-  the profile URL is the file URL of the app's real local folder, case-folded on Windows); an owner file of an XLSX
-  or ODS log when the name inside is our system user name, as LibreOffice removes it by name alone. Anything else
+  and every format probes both. On Windows each is created new with delete-on-close (`_O_TEMPORARY`) and held open
+  until release, which closes it so the OS removes it. One test decides from what a lock file says whether it is
+  ours, on every path: a native lock when its user name, host and profile URL are all present and equal ours (the
+  time is not compared; the profile URL is the file URL of the app's real local folder, case-folded on Windows); an
+  owner file of an XLSX or ODS log when the name inside is our system user name, as LibreOffice removes it by name
+  alone. Anything else
   is busy and never touched, and an empty or unreadable lock stays busy, as LibreOffice's check from a process that
   holds no lock treats it. An owner file `~$<file>` that is not ours makes the acquire busy even beside our own
   native lock (stricter than LibreOffice, which keeps its own native lock and ignores a foreign `~$` file when it
   takes the lock). A lock file that would not read back as ours (an empty user or host name, or a profile URL
   longer than a lock file is read) is never written: the save fails and creates nothing. A save adopts a leftover lock
   file of ours, a lone owner file included, and releases the
-  files it created or adopted: each is read and removed only when it is ours, native lock first, and like
-  LibreOffice's removal this is not atomic. Before the live workbook moves, a save also stops as busy when one of
-  its own lock files is gone or no longer ours (stricter than LibreOffice, which does not re-read its own lock).
-  A hard crash leaves the lock files until the next save or restore of that log adopts and releases them, as
-  LibreOffice and Excel marker files do. Known limits: two PCs with the same user, host name and local folder path
-  adopt each other's lock, and a leftover written before a change of host name or profile stays busy until it is
-  removed. An empty native lock of ours, left by a crash while it is written on a share that cannot hard-link, is
-  busy on every PC, with no name, until it is removed. A new log made by the app, and the new `.xlsx` that a save
+  files it created or adopted: each is read and removed only when it is ours, native lock first (on Windows one it
+  created is closed after that read, never unlinked by name), and like LibreOffice's removal this is not atomic.
+  Before the live workbook moves, a save also stops as busy when one of its own lock files is gone or no longer
+  ours (stricter than LibreOffice, which does not re-read its own lock).
+  On Windows the OS also removes both lock files when the app dies, for every format. That goes beyond Excel,
+  whose own `~$` file is documented to survive a crash, and while a save writes, LibreOffice may open the log
+  read-only without our name, as it reads its native lock without delete sharing. On a network share the files of a
+  crashed PC go when the server drops its session. A released file that an antivirus scanner or indexer still has
+  open stays briefly pending deletion: a save that meets it is busy and retries. A lock file rewritten in place
+  while we hold it is removed with ours at release (one replaced by rename is left). On Linux a hard crash leaves the
+  lock files until the next save or restore of that log adopts and releases them, as LibreOffice does.
+  Before it writes, a save, and the update of an XLS or XLSB log, opens the workbook for writing and closes it at
+  once, as a second Excel is refused: only a sharing violation (EBUSY) is busy, named only by a lock file, and
+  any other refusal (a read-only attribute) lets the save go on. A move of the live workbook refused with EBUSY over
+  unchanged bytes is busy too. Read, refresh and status never open it so. The app holds no share lock on the
+  workbook as Excel does: Node opens files sharing read, write and delete, and the save renames the workbook.
+  Known limits: two PCs with the same user, host name and local folder path adopt each other's lock, and a leftover
+  written before a change of host name or profile stays busy until it is removed. Off Windows, an empty native lock
+  of ours, left by a crash while it is written on a share that cannot hard-link, is busy on every PC, with no name,
+  until it is removed. A new log made by the app, and the new `.xlsx` that a save
   of a CSV, XLS or XLSB log writes beside it, get no lock of their own: each is written at a free name only. Read,
   refresh and status hold no lock, except that a restore of a missing live workbook holds it while it
   writes; a busy lock skips that restore. A busy log is retried every `timings.logRetryEvery` (default 30 seconds),
