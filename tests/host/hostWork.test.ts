@@ -313,7 +313,9 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   const host = await processHost(options, base, { ...env, PUNCHLIST_FIXTURE_HOLD_BUSY_LOG: '1' });
   try {
     host.ipc.send('command', { kind: 'update log', value: input.dealId, id: 'update' });
-    expect(await host.control.next('log save')).toMatchObject({ result: { ok: true, value: { status: 'later', reason: 'busy' } } });
+    expect(await host.control.next('log save')).toMatchObject({
+      result: { ok: true, value: { status: 'later', reason: 'busy' } },
+    });
     await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release busy log');

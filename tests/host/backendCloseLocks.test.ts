@@ -50,7 +50,9 @@ it('close waits until a save in flight has released its owner file', async () =>
   await reached.promise;
   expect(fs.existsSync(owner)).toBe(true);
   let closed = false;
-  const closing = backend.close().then(() => { closed = true; });
+  const closing = backend.close().then(() => {
+    closed = true;
+  });
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(closed).toBe(false);
   gate.resolve();

@@ -263,7 +263,8 @@ it('does not report a linkless save as written when another file takes the name 
       fs.renameSync(live, path.join(dir, 'peer-saved-aside.csv'));
       fs.writeFileSync(live, peer);
     });
-    expect(saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at })).toEqual({ status: 'later', reason: 'conflict' });
+    const saved = saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at });
+    expect(saved).toEqual({ status: 'later', reason: 'conflict' });
     expect(fs.readFileSync(live)).toEqual(peer);
     expect(stagedLogs(dir)).toEqual([proposed]);
   } finally {

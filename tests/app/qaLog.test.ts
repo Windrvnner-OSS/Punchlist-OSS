@@ -90,7 +90,8 @@ describe('a deal\'s Q&A log', () => {
     });
   });
   it('writes nothing, and records nothing new, when the file is in use', async () => {
-    const { f } = files({ save: async () => ok({ status: 'later' as const, reason: 'busy' as const }) }); const { store, dealId } = await make(f);
+    const { f } = files({ save: async () => ok({ status: 'later' as const, reason: 'busy' as const }) });
+    const { store, dealId } = await make(f);
     await store.dispatch(SetResponse, { dealId, questionId: dealQuestions(store.get(), dealId)[0].id, response: '1.20x' });
     const before = logOf(store, dealId)!.last;
     expect(await updateQaLog(store, dealId)).toEqual({ kind: 'retrying', reason: 'busy' });

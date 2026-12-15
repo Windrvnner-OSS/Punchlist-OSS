@@ -198,7 +198,8 @@ it('Deferred save keeps distinct archive and moved workbook', () => {
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    expect(saveLog({ folder, file, bytes: base, was: sha256(base), at })).toMatchObject({ status: 'later', reason: 'conflict' });
+    const saved = saveLog({ folder, file, bytes: base, was: sha256(base), at });
+    expect(saved).toMatchObject({ status: 'later', reason: 'conflict' });
   } finally {
     installErrorNotes(undefined);
   }

@@ -7,10 +7,10 @@
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
 import fs from 'node:fs';
-import path from 'node:path';
-import { resultValue } from '../domain/result';
 import os from 'node:os';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { resultValue } from '../domain/result';
 import { editLocks } from './qaLogEditLock';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';

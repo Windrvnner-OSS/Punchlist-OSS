@@ -165,7 +165,9 @@ describe('our own claim', () => {
   it('is visible to the archive and the publication, and gone afterwards', async () => {
     const request = logIn();
     const seen: string[][] = [];
-    const { convert } = stubConverter(() => { seen.push(here()); });
+    const { convert } = stubConverter(() => {
+      seen.push(here());
+    });
     const { logs, locks } = service(convert);
     const result = await logs.save(request);
     expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
@@ -178,7 +180,9 @@ describe('our own claim', () => {
 
   it('is released after a failure is thrown', async () => {
     const request = logIn();
-    const { convert } = stubConverter(() => { throw new Error('converter crashed'); });
+    const { convert } = stubConverter(() => {
+      throw new Error('converter crashed');
+    });
     const { logs, locks } = service(convert);
     const result = await logs.save(request);
     expect(result).toMatchObject({ ok: false });
@@ -225,7 +229,9 @@ describe('the owner file by extension', () => {
   ])('%s is written under %s while the save works', async (file, sidecar) => {
     const request = logIn(file);
     const seen: string[][] = [];
-    const { convert } = stubConverter(() => { seen.push(here()); }, file.endsWith('.csv'));
+    const { convert } = stubConverter(() => {
+      seen.push(here());
+    }, file.endsWith('.csv'));
     const result = await service(convert).logs.save(request);
     expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(seen).toEqual([[sidecar]]);

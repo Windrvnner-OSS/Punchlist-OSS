@@ -137,7 +137,8 @@ describe('archiving around workbook publication', () => {
     try {
       const busy = Object.assign(new Error('Publication busy'), { code: 'EBUSY' });
       refusePublication(live, undefined, () => true, busy);
-      expect(saveLog({ ...location, bytes: proposed, was: sha256(baseline), at })).toEqual({ status: 'later', reason: 'conflict' });
+      const saved = saveLog({ ...location, bytes: proposed, was: sha256(baseline), at });
+      expect(saved).toEqual({ status: 'later', reason: 'conflict' });
       vi.restoreAllMocks();
       expect(fs.readFileSync(live)).toEqual(Buffer.from(baseline));
       fs.ftruncateSync(handle, 0);
@@ -326,7 +327,9 @@ describe('archiving around workbook publication', () => {
       if (from === live) throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
       rename(from, to);
     });
-    for (let attempt = 0; attempt < 5; attempt++) expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
+    }
     expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('theirs')));
     expect(archiveHashes(folder)).toEqual([]);
     expect(list(folder)).toEqual([FILE]);
