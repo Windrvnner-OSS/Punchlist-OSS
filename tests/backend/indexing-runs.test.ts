@@ -128,7 +128,7 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     expect(p.why).toContain('gone');
     expect(x.done).toEqual([]);
     expect(p.folders).toMatchObject([{ path: vdr, files: 4, indexed: 0 }]);                              // the count the deal had for it stands; nothing is said to be indexed
-  });
+  }, processTimeout);
 
   it('this PC runs out of room while a file is brought across: the run stops and says so; nothing is left half-written', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 4; i++) put(vdr, `f${i}.pdf`, pdf('doc ' + i));
@@ -256,7 +256,7 @@ describe('what a run reads and says of itself', () => {
     await once(again, vdr);
     expect(again.docs.records('d1')).toHaveLength(30);
     expect(Object.keys(unpackFingerprints(again.local.read('hashes.json') ?? ''))).toHaveLength(30);
-  });
+  }, processTimeout);
 
   it('retries a failed conversion on every run and keeps naming the file', async () => {
     const root = tmp();

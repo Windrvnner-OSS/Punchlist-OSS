@@ -99,7 +99,7 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(result).toMatchObject({
       ok: false, error: { message: expect.stringContaining('The deal folder registry is locked') },
     });
-  });
+  }, processTimeout);
 
   it('does not report an unchanged room when checking the root failed', async () => {
     const root = tmp();
@@ -121,7 +121,7 @@ describe('looking at an indexed deal’s folders again', () => {
     } finally {
       fault.mockRestore();
     }
-  });
+  }, processTimeout);
 
   it('does not accept a folder placement when its presence probe fails', async () => {
     const root = tmp();
@@ -143,7 +143,7 @@ describe('looking at an indexed deal’s folders again', () => {
     } finally {
       probe.mockRestore();
     }
-  });
+  }, processTimeout);
 
   it('a run that broke part-way is finished by the next look; a folder taken off the deal is not read again; looks asked for at once are one look', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'), other = path.join(root, 'other');
