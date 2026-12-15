@@ -588,7 +588,8 @@ it.each(apis)('does not report a usage block without the output count (%s)', asy
 
 describe('OpenAI structured replies', () => {
   const schema = { type: 'object', properties: { note: { type: ['string', 'null'] } } };
-  const strict = { name: 'reply', schema: { ...schema, additionalProperties: false, required: ['note'] }, strict: true };
+  const closed = { ...schema, additionalProperties: false, required: ['note'] };
+  const strict = { name: 'reply', schema: closed, strict: true };
   const format = { type: 'json_schema', ...strict };
   const reply = '{ "note": null }';
 
