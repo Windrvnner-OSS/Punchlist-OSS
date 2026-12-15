@@ -272,7 +272,9 @@ it('clears a local save failure when a successful retry adds nothing', async (te
     ? Promise.resolve(fail({ kind: 'conflict', message: 'The deal changed during the apply' }))
     : transact(tx);
   const status = () => f.session.dispatch({ name: 'DealStatus', input: { deal: f.dealId } });
-  operations = [{ action: 'replace', heading: 'Notes', shown: 'Original reply\n', text: 'Changed reply' }];
+  operations = [{
+    action: 'replace', handle: 's1', heading: 'Notes', shown: 'Original reply\n', text: 'Changed reply',
+  }];
   expect(await f.lookup()).toMatchObject({ ok: false, error: { kind: 'conflict' } });
   expect(await status()).toMatchObject({
     ok: true, value: { data: { keyInformationError: 'Key information lookup failed: Could not save the lookup: '

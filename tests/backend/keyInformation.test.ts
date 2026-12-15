@@ -32,7 +32,7 @@ describe('deal key-information read', () => {
       sent: 1,
       operations: [
         { action: 'add', heading: 'Financing', text: 'Closing is subject to financing.\n' },
-        { action: 'replace', heading: 'Price', shown: 'Old price.\n', text: 'New price.\n' },
+        { action: 'replace', handle: 's1', heading: 'Price', shown: 'Old price.\n', text: 'New price.\n' },
       ],
       parties: [
         { role: 'Counterparty', name: 'Parties: A — Holdings',

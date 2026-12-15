@@ -29,19 +29,22 @@ const lookupReply = z.object({
     z.object({
       action: z.literal('replace').describe('Replace the text of a section'),
       heading: z.string().describe('The heading of the section to change'),
-      shown: z.string().describe('The text the section had when the lookup read it'),
+      handle: z.string().describe('The handle the lookup was shown for the section'),
+      shown: z.string().optional().describe('The text the section had when the lookup read it'),
       text: z.string().describe('The new section text'),
     }),
     z.object({
       action: z.literal('rename').describe('Rename a section'),
       heading: z.string().describe('The heading of the section to rename'),
-      shown: z.string().describe('The text the section had when the lookup read it'),
+      handle: z.string().describe('The handle the lookup was shown for the section'),
+      shown: z.string().optional().describe('The text the section had when the lookup read it'),
       newHeading: z.string().describe('The new heading'),
     }),
     z.object({
       action: z.literal('remove').describe('Remove a section'),
       heading: z.string().describe('The heading of the section to remove'),
-      shown: z.string().describe('The text the section had when the lookup read it'),
+      handle: z.string().describe('The handle the lookup was shown for the section'),
+      shown: z.string().optional().describe('The text the section had when the lookup read it'),
     }),
   ])).describe('The changes to the deal details sections, each naming the section and the text it was read as'),
   refused: z.array(z.string()).optional().describe('Operations of the reply that could not be mapped to a section'),
@@ -124,17 +127,19 @@ function applyRead(
     });
   }
   if (!outcome.value.sent) return noWrite();
-  const { error, ...fields } = keyInformationMemory(deal, outcome.value);
+  const { error, detailsRefused, ...fields } = keyInformationMemory(deal, outcome.value);
   const edited = EditDeal.plan(state, { dealId, ...fields }, ctx);
   if (!edited.ok) return edited;
   // Refusals are kept as the lookup's status, so a repeat with the same refusals changes nothing.
-  if (deal.keyInfoAt && deal.keyInfoError === error && !edited.value.upserts.length) return noWrite();
+  const unchanged = deal.keyInfoError === error && !edited.value.upserts.length;
+  if ((deal.keyInfoAt || detailsRefused) && unchanged) return noWrite();
   return ok({
     ...edited.value,
     expects: [currentDeal(deal)],
     upserts: [{
       kind: 'deal',
-      record: { ...deal, ...fields, keyInfoAt: ctx.at, keyInfoError: error, updatedAt: ctx.at },
+      record: { ...deal, ...fields, keyInfoAt: detailsRefused ? deal.keyInfoAt : ctx.at,
+        keyInfoError: error, updatedAt: ctx.at },
       expectedRev: deal.rev,
     }],
   });

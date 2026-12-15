@@ -10,6 +10,7 @@ import { namesMatch } from '../../domain/names';
 import type { KeyInformationResult, SectionOperation, ShownSection } from '../../ports';
 import { LOOKUP_NOTES } from '../keyInformationStatus';
 import { headerFill, partyLine, replaceTopic } from './dealMemory';
+import { followHandles } from './keyInformationBatch';
 
 type Proposal = KeyInformationResult['parties'][number];
 
@@ -99,10 +100,20 @@ function applySections(deal: Deal, operations: SectionOperation[]) {
   const original = memoryText(deal, DETAILS_TOPIC);
   const refused: string[] = [];
   let text = original;
-  for (const operation of operations) {
+  const batch = followHandles();
+  for (const asked of operations) {
+    const operation = batch.retarget(asked);
+    if (typeof operation === 'string') {
+      refused.push(`Not applied: ${asked.action} "${asked.heading}": ${operation}`);
+      continue;
+    }
     const done = applyOne(text, operation);
-    if (done.ok) text = done.text;
-    else refused.push(`Not applied: ${operation.action} "${operation.heading}": ${done.reason}`);
+    if (done.ok) {
+      text = done.text;
+      batch.record(operation);
+    } else {
+      refused.push(`Not applied: ${operation.action} "${operation.heading}": ${done.reason}`);
+    }
   }
   const unchanged = text === original || refused.length > 0;
   return { memory: unchanged ? deal.memory : replaceTopic(deal.memory, DETAILS_TOPIC, text), refused };
@@ -116,5 +127,7 @@ export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const { memory, refused } = applySections(next, named.length ? [] : reply.operations);
   const notes = [...skipped, ...named, ...refused];
   const error = notes.length ? LOOKUP_NOTES + notes.join('; ') : '';
-  return { memory, counterparty: next.counterparty, target: next.target, error };
+  // A refused details batch leaves the lookup undone: it is not marked as run (#1739).
+  const detailsRefused = named.length > 0 || refused.length > 0;
+  return { memory, counterparty: next.counterparty, target: next.target, error, detailsRefused };
 }

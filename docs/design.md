@@ -198,11 +198,13 @@ refused. Read the topic again before you retry.
   for a listed party joins that line (`Sponsor / Buyer`) with its source.
 - It keeps deal information in `details` as `##` sections. The model is shown the current sections under handles and
   answers with operations: add a section, replace its text, rename it, or remove it. The model names the sections.
-  Code applies the operations in order. An exact repeat of a section changes nothing. An operation is refused, with
-  its reason, when it names a section that is missing, adds or renames onto a heading that exists, holds a line that
-  starts with `## `, names a heading that more than one section holds, or names a section whose text changed since
-  the lookup read it. None of the batch is written. Text before the first `##` line is not shown to the model and
-  is never changed.
+  Code applies the operations in order, and several may name one section: each follows it through the batch's
+  earlier renames and replacements, and none may name a section the batch removed. An exact repeat of a section
+  changes nothing. An operation is refused, with its reason, when it names a section that is missing, adds or
+  renames onto a heading that exists, holds a line that starts with `## `, names a heading that more than one
+  section holds, or names a section whose text changed since the lookup read it. None of the batch is written, and
+  the lookup is not marked as run, so `look up` stays due. Text before the first `##` line is not shown to the
+  model and is never changed.
 - The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
   `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.

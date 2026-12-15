@@ -4,6 +4,6 @@ export type ShownSection = { handle: string; heading: string; text: string };
 /** What the lookup proposes for the details topic. Code applies it and refuses a section that has changed (#1739). */
 export type SectionOperation =
   | { action: 'add'; heading: string; text: string }
-  | { action: 'replace'; heading: string; shown: string; text: string }
-  | { action: 'rename'; heading: string; shown: string; newHeading: string }
-  | { action: 'remove'; heading: string; shown: string };
+  | { action: 'replace'; handle: string; heading: string; shown?: string; text: string }
+  | { action: 'rename'; handle: string; heading: string; shown?: string; newHeading: string }
+  | { action: 'remove'; handle: string; heading: string; shown?: string };

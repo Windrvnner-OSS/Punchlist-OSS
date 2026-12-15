@@ -8,7 +8,8 @@ import { memoryLines } from './dealMemory';
  */
 export type MemorySection = { heading: string; text: string; eol: string };
 type Sections = { preamble: string; sections: MemorySection[] };
-export type Target = { heading: string; shown: string };
+/** `shown` is the text the model read; it is left out for a section the batch itself has already changed. */
+export type Target = { heading: string; shown?: string };
 export type SectionResult = { ok: true; text: string } | { ok: false; reason: string };
 
 const HEADING = /^## (.+)$/;
@@ -50,7 +51,7 @@ function find(parts: Sections, { heading, shown }: Target): MemorySection | stri
   if (matches.length > 1) return `More than one section is headed "${heading}"`;
   const [held] = matches;
   if (!held) return `No section "${heading}"`;
-  return held.text === shown ? held : `Section "${heading}" changed since it was read`;
+  return shown === undefined || held.text === shown ? held : `Section "${heading}" changed since it was read`;
 }
 
 function edit(text: string, target: Target, change: (held: MemorySection, parts: Sections) => string | undefined) {

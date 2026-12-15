@@ -7,21 +7,15 @@ const shown = [
 ];
 
 describe('resolveOperations', () => {
-  it('refuses a section named by more than one operation, so a freed heading cannot hit the wrong section', () => {
+  it('maps each handle to its heading, the shown text and the handle, and allows several operations on one', () => {
     const result = resolveOperations([
       { action: 'rename', handle: 's1', heading: 'C' },
-      { action: 'rename', handle: 's2', heading: 'A' },
       { action: 'remove', handle: 's1' },
     ], shown);
-    expect(result.refused).toEqual(['Section s1 was named by more than one operation']);
-  });
-
-  it('allows one operation per section', () => {
-    const result = resolveOperations([
-      { action: 'rename', handle: 's1', heading: 'C' },
-      { action: 'remove', handle: 's2' },
-    ], shown);
     expect(result.refused).toBeUndefined();
-    expect(result.operations).toHaveLength(2);
+    expect(result.operations).toEqual([
+      { action: 'rename', handle: 's1', heading: 'A', shown: 'x\n', newHeading: 'C' },
+      { action: 'remove', handle: 's1', heading: 'A', shown: 'x\n' },
+    ]);
   });
 });
