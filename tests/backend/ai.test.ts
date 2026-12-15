@@ -1030,7 +1030,8 @@ describe('a kept conversation', () => {
       const mid = said(Array.from({ length: 150 }, (_v, i) => `Question number ${i + 1} about the facility?`));
       val(await s.ai.answer(ask('A short question?', { history: mid })));
       expect(s.calls.filter(isSummary)).toHaveLength(0);
-      const big = `${'The lenders step in when the facility defaults and the sponsor does not cure it. '.repeat(3500)}?`;
+      const clause = 'The lenders step in when the facility defaults and the sponsor does not cure it. ';
+      const big = `${clause.repeat(3500)}?`;
       val(await s.ai.answer(ask(big, { history: mid })));
       expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
     });
@@ -1042,7 +1043,8 @@ describe('a kept conversation', () => {
 
       it('comes back with the answer, covering the whole earlier chat up to the question asked', async () => {
         const s = setupLong();
-        const answered = val(await s.ai.answer(ask('And the last one?', { history: withIds(midChat()), asked: 'now' })));
+        const history = withIds(midChat());
+        const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
         expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\.$/);
         expect(answered.summary?.upTo).toBe('now');
       });
@@ -1074,7 +1076,8 @@ describe('a kept conversation', () => {
           ...history, { role: 'me' as const, text: 'And the last one?', id: 'now' },
           ...withIds(midChat()).map((m, i) => ({ ...m, id: `g${i}` })),
         ];
-        const second = val(await s.ai.answer(ask('And then?', { history: grown, summary: first.summary, asked: 'next' })));
+        const next = { history: grown, summary: first.summary, asked: 'next' };
+        const second = val(await s.ai.answer(ask('And then?', next)));
         const folded = s.calls.filter(isSummary).at(-1)!;
         expect(folded.prompt).toContain(first.summary!.text);
         expect(second.summary?.text).toMatch(/^Earlier talk, part \d+\./);
