@@ -130,7 +130,7 @@ export interface ConverseInput {
   compactAt?: number;
 }
 /** a chat's finished messages: the person's (`me`) and the model's (`ai`) */
-export type Earlier = { role: 'me' | 'ai'; text: string }[];
+export type Earlier = { role: 'me' | 'ai'; text: string; id?: string }[];
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */

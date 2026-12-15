@@ -2,7 +2,7 @@
 import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
-import type { ModelThread, ResearchStep } from '../ports';
+import type { ChatSummary, ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
@@ -253,6 +253,8 @@ export interface AgentQuestion {
   runId?: string;
   thread?: ModelThread;
   earlier?: Earlier;
+  /** the checkpoint kept by an earlier answer: the messages before `upTo` as a summary */
+  summary?: ChatSummary;
   /** the conversation this question is in, as the caller names it: what a folder read carries on in */
   conversation?: string;
   /**

@@ -19,7 +19,8 @@ import { estimateTokens, RequestCount } from './agentBudget';
 import { withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 import { answerHistory } from './fencedPrompts';
-import { SUMMARY_LABEL, splitEarlier, summarizeOlder } from './chatSummary';
+import { SUMMARY_LABEL, checkpointAt, splitEarlier, summarizeOlder, withCheckpoint } from './chatSummary';
+import type { ChatSummary } from '../ports';
 
 /**
  * The chat's earlier messages as prompt text, for a service that keeps conversations but does not compact them on its
@@ -35,9 +36,10 @@ export function earlierText(kit: Pick<AgentKit, 'serverCompaction'>, question: P
  * summary replaces the rest.
  */
 export function earlierContextBytes(
-  kit: Pick<AgentKit, 'serverCompaction'>, question: Pick<AgentQuestion, 'earlier'>, limit: number,
+  kit: Pick<AgentKit, 'serverCompaction'>, question: Pick<AgentQuestion, 'earlier' | 'summary'>, limit: number,
 ): number {
-  const bytes = Buffer.byteLength(earlierText(kit, question));
+  const earlier = question.earlier && withCheckpoint(question.earlier, question.summary);
+  const bytes = Buffer.byteLength(earlierText(kit, { earlier }));
   return bytes > limit ? Math.floor((limit * control.limits.chatKeepPercent) / 100) : bytes;
 }
 
@@ -158,6 +160,8 @@ export class KeptConversation {
   private calls: string[];
   /** the chat's earlier messages as they are sent, once planned: older ones summarized when the chat is too long */
   private planned: Earlier | undefined;
+  /** the summary made in this run, to be kept with the answer */
+  private made: ChatSummary | undefined;
 
   constructor(
     private readonly run: AgentRun,
@@ -187,7 +191,20 @@ export class KeptConversation {
 
   /** the chat's earlier messages as the model is sent them (`planEarlier` has run once a conversation is new) */
   earlierNow(): Earlier | undefined {
-    return this.planned ?? this.run.question.earlier;
+    return this.planned ?? this.stored();
+  }
+
+  /** the chat with the checkpoint an earlier answer kept in place of the messages it covers */
+  private stored(): Earlier | undefined {
+    const { earlier, summary } = this.run.question;
+    return earlier && withCheckpoint(earlier, summary);
+  }
+
+  /** the summary to keep with this answer: one made now, else the kept one while its message is still in the chat */
+  checkpoint(): ChatSummary | undefined {
+    const { earlier, summary } = this.run.question;
+    if (this.made) return this.made;
+    return summary && earlier && checkpointAt(earlier, summary) >= 0 ? summary : undefined;
   }
 
   /** the earlier messages as prompt text, for a service that does not compact on its own side */
@@ -202,7 +219,7 @@ export class KeptConversation {
    */
   async planEarlier(turn: Turn, system: string): Promise<void> {
     const { kit, question } = this.run;
-    const all = question.earlier;
+    const all = this.stored();
     if (this.planned || !all?.length) return;
     const limit = kit.serverCompaction
       ? (this.inputLimit * control.limits.compactShare) / 100
@@ -215,8 +232,10 @@ export class KeptConversation {
       this.planned = all;
       return;
     }
-    const summary = await summarizeOlder(kit, older);
-    this.planned = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${summary}` }, ...recent];
+    const text = await summarizeOlder(kit, older);
+    this.planned = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` }, ...recent];
+    const upTo = recent[0]?.id;
+    if (upTo) this.made = { text, upTo };
   }
 
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */

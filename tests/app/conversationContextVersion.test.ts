@@ -28,7 +28,9 @@ it('carries kept model context until an earlier version is corrected on a peer',
   await store.loadConversations();
   await ask(store, scope, 'Third question');
   expect(answer.mock.calls[2][0].thread).toBeUndefined();
-  expect(answer.mock.calls[2][0].history).toContainEqual({ role: 'me', text: 'Corrected first question' });
+  expect(answer.mock.calls[2][0].history).toContainEqual(
+    expect.objectContaining({ role: 'me', text: 'Corrected first question' }),
+  );
   peer.close();
   await store.quiesce();
 });

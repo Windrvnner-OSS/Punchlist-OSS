@@ -12,6 +12,7 @@ import type { AgentKit } from './agentKit';
 import { withDataRule } from './documentData';
 import { answerHistory } from './fencedPrompts';
 import { promptIdsIn } from './recordIds';
+import type { ChatSummary } from '../ports';
 import type { Earlier } from './service';
 
 /** how a summary is introduced to the model, in the prompt and as the first message sent to a service that compacts */
@@ -22,6 +23,21 @@ const SYSTEM = 'Summarize the supplied conversation between a person and an assi
   + 'Use only identifiers in the supplied text. Return a JSON object with a nonempty summary string.';
 
 const systemTokens = () => estimateTokens(withDataRule({ prompt: '', system: SYSTEM }).system);
+
+/** where in the chat a kept summary's checkpoint is; -1 where it has none, or its message is no longer there */
+export function checkpointAt(earlier: Earlier, summary: ChatSummary | undefined): number {
+  return summary ? earlier.findIndex((message) => message.id === summary.upTo) : -1;
+}
+
+/**
+ * The chat with its kept summary in place of the messages before the checkpoint (Open WebUI applies its latest
+ * checkpoint before it measures a request); a checkpoint whose message is no longer in the chat is left out.
+ */
+export function withCheckpoint(earlier: Earlier, summary: ChatSummary | undefined): Earlier {
+  const at = checkpointAt(earlier, summary);
+  if (!summary || at < 0) return earlier;
+  return [{ role: 'ai', text: `${SUMMARY_LABEL}\n${summary.text}` }, ...earlier.slice(at)];
+}
 
 /** the messages before the one where the last `keepPercent` of the chat begins (at least two), and those from it on */
 export function splitEarlier(earlier: Earlier, keepPercent: number): { older: Earlier; recent: Earlier } {

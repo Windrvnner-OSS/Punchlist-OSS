@@ -2833,6 +2833,7 @@ export function nodeAi(o: AiOptions) {
       ...(input.thread ? { thread: input.thread } : {}),
       ...(pasted ? { pasted } : {}),
       ...(o.service.converse && input.history.length ? { earlier: input.history } : {}),
+      ...(o.service.converse && input.summary ? { summary: input.summary } : {}),
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();

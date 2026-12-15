@@ -23,7 +23,7 @@ import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
-import type { ModelThread, Research } from '../ports';
+import type { ChatSummary, ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
 import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
@@ -55,6 +55,8 @@ type Answered = {
   read: { docs: number; of: number };
   research: Research;
   thread?: ModelThread;
+  /** the summary of the chat's older messages this answer was given with, to be kept with it */
+  summary?: ChatSummary;
   /** the action the model offers under its answer, as it gave it: the app checks it (app/answerOffer.ts) */
   offer?: unknown;
   /** the question ids that stand on a line of their own in the answer's text, in order, as the model wrote them */
@@ -443,12 +445,13 @@ class Answering {
     this.showCitedPlaces(fitted.sources);
     const read = { docs: run.touched.size, of: question.deals.reduce((sum, d) => sum + kit.records(d).length, 0) };
     const thread = this.conversation.thread();
+    const summary = this.conversation.checkpoint();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
       ending, text: chatTextWithOmissions(fitted.text, this.given, run.touched),
       sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
-      ...(thread ? { thread } : {}), ...offer,
+      ...(thread ? { thread } : {}), ...(summary ? { summary } : {}), ...offer,
       ...this.takenQuestions(),
     });
   }

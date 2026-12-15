@@ -19,6 +19,7 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { AiRuns } from './aiRuns';
 import type { ModelThread } from './modelThread';
+import type { ChatSummary } from './chatSummary';
 import type { Repository } from './repository';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
@@ -66,7 +67,9 @@ export interface AiService extends AiRuns {
     findingId?: string;
     questionId?: string;
     message: string;
-    history: { role: 'me' | 'ai'; text: string }[];
+    history: { role: 'me' | 'ai'; text: string; id?: string }[];
+    /** the checkpoint the last answer kept for a long chat: its older messages as a summary */
+    summary?: ChatSummary;
     model: string;
     attachments?: DocumentRef[];
     runId?: string;
@@ -81,6 +84,8 @@ export interface AiService extends AiRuns {
     read?: { docs: number; of: number };
     research?: Research;
     thread?: ModelThread;
+    /** the summary of a long chat's older messages this answer used, to be kept with it */
+    summary?: ChatSummary;
     /** an action the model proposes, unchecked (app/answerOffer.ts) */
     offer?: unknown;
     /**
@@ -246,6 +251,7 @@ export interface AiService extends AiRuns {
  * the model called tools natively: the next question answers it first.
  */
 export type { ModelThread };
+export type { ChatSummary };
 export interface ResearchStep { /** 'stop': the person stopped the answer */ kind: 'search' | 'read' | 'stop'; text: string; result: string; done: boolean; found?: { where: string; quote: string }[] }
 /** What the chat agent did for one answer: its steps, in order, how long it took in all (milliseconds), and how many of the deal's (or deals') documents a model was given (`read.docs` of `read.of`). */
 export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: number; of: number } }

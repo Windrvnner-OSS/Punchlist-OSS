@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { ok } from '../../domain/result';
 import { ownFilesId } from '../../domain/model';
+import { chatSummarySchema } from '../../ports/chatSummary';
 import { modelThreadSchema } from '../../ports/modelThread';
 import { myDeals, type State } from '../state';
 
@@ -30,6 +31,7 @@ export const Ask = defineAction({
     history: z.array(z.object({
       role: z.enum(['me', 'ai']).describe('Who said it: you or the model'),
       text: z.string().describe('What was said'),
+      id: z.string().optional().describe('The message’s id, which a kept summary names'),
     }))
       .optional().describe('The earlier turns of the conversation, in order'),
     model: z.string().optional().describe('The model tier to answer with; left out, your own default'),
@@ -42,6 +44,7 @@ export const Ask = defineAction({
       .optional().describe('The documents attached to the question'),
     runId: z.string().optional().describe('A name for this answer while it is being worked on'),
     conversation: z.string().optional().describe('The conversation the question is part of'),
+    summary: chatSummarySchema.optional().describe('The summary the last answer kept of a long chat’s older messages'),
     thread: modelThreadSchema.optional().describe('The model service’s conversation, as the last answer left it'),
   }),
   async run(store, input) {

@@ -19,7 +19,9 @@ import type { ConversationEvent, ConversationFollowUpInput } from '../ports/conv
 import type { Message } from './state';
 import type { Store } from './store';
 import { proposeQuestion, questionsForSuggestion } from './suggestedQuestion';
-import { answeredTexts, carriedThread, transcriptEvents, versionedModelThread } from './threads';
+import {
+  answeredTexts, carriedSummary, carriedThread, transcriptEvents, versionedModelThread, versionedSummary,
+} from './threads';
 import { noted } from '../ports/errorNotes';
 import { storeMap } from './storeMap';
 
@@ -105,7 +107,7 @@ async function requestReply(
   const messageId = pending.id;
   const context = answerContext(store, key, pending, prompt, origin.event);
   if (!context) return;
-  const { messages, prior, modelThread, contextEvents } = context;
+  const { messages, prior, modelThread, summary, contextEvents } = context;
   const originalState = store.get();
   const run = startConversationRun(store, key, pending);
   const runId = targetKey(messageTarget(pending, origin.event));
@@ -121,7 +123,8 @@ async function requestReply(
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
     message: prompt.text,
-    history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: historyText(m) })),
+    history: prior.filter((m) => m.state === 'done').map((m) => ({ id: m.id, role: m.role, text: historyText(m) })),
+    ...(summary ? { summary } : {}),
     attachments, model: tier, runId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
     ...(modelThread ? { thread: modelThread } : {}),
@@ -152,8 +155,9 @@ function answerContext(store: Store, key: string, pending: Message, prompt: Mess
   const linked = question ? messages.indexOf(question) : -1;
   const prior = messages.slice(0, linked < 0 ? position : linked);
   const modelThread = eventOf ? versionedModelThread(prior, eventOf) : carriedThread(prior);
+  const summary = eventOf ? versionedSummary(prior, eventOf) : carriedSummary(prior);
   const contextEvents = eventOf ? transcriptEvents([...prior, prompt], eventOf) : undefined;
-  return { messages, prior, modelThread, contextEvents };
+  return { messages, prior, modelThread, summary, contextEvents };
 }
 
 async function followUnversionedReply(
@@ -231,11 +235,11 @@ function answered(
 ): Message {
   // the failed message keeps the model chosen, so a retry asks the same one
   if (!replied.ok) return { ...pending, model, state: 'failed' };
-  const { text, sources, research, thread, ending, notes } = replied.value;
+  const { text, sources, research, thread, summary, ending, notes } = replied.value;
   const offer = checkedOffer(state, scope, replied.value.offer);
   return {
-    ...pending, text, sources, model, ...(research ? { research } : {}), ...(thread ? { thread } : {}),
+    ...pending, text, sources, model, ...(research ? { research } : {}), ...(thread ? { thread } : {}), ...(summary ? { summary } : {}),
     ...(ending && ending !== 'answered' ? { ending } : {}), ...(notes ? { notes } : {}),
-    ...(offer ? { offer } : {}), ...(thread && contextEvents ? { contextEvents } : {}), state: 'done',
+    ...(offer ? { offer } : {}), ...((thread || summary) && contextEvents ? { contextEvents } : {}), state: 'done',
   };
 }
