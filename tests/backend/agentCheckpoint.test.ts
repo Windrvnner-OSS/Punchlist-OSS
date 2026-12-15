@@ -214,3 +214,21 @@ describe.each([
     expect(conversation.checkpoint()?.text).toContain('Earlier chat.');
   });
 });
+
+test('summarizes a summary that is itself too large for the request, until it is smaller', async () => {
+  let asked = 0;
+  const kit = {
+    inputLimit: () => 60_000,
+    serverCompaction: true,
+    models: async () => ({ fast: 'fast' }),
+    askJson: async () => { asked += 1; return { summary: asked === 1 ? 'S'.repeat(300_000) : 'Short.' }; },
+    records: () => [],
+  } as unknown as AgentKit;
+  const huge = 'Clause detail about the facility. '.repeat(5_000);
+  const { run, turn } = compactionRun(kit, 0);
+  Object.assign(run.question, { earlier: [{ role: 'me', text: huge, id: 'm0' }], asked: 'now' });
+  const conversation = new KeptConversation(run, () => 60_000);
+  await conversation.fit(turn, '');
+  expect(conversation.checkpoint()?.text.length).toBeLessThan(10_000);
+  expect(asked).toBeGreaterThan(1);
+});

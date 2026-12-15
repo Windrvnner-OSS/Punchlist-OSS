@@ -239,13 +239,18 @@ export class KeptConversation {
     let current = base;
     let text: string | undefined;
     // Open WebUI folds the summary into the next one when the share it keeps still does not fit; here, in one go
-    while (!fits(current) && !(text && current.length === 1)) {
+    while (!fits(current)) {
+      // a lone summary that still does not fit is summarized again, for as long as that makes it shorter
+      const lone = text !== undefined && current.length === 1;
+      const before = text?.length ?? 0;
       const split = splitEarlier(current, control.limits.chatKeepPercent);
       // when only the summary would be folded, or nothing, the share kept as written is what does not fit: fold all
-      const all = split.older.length <= (text ? 1 : 0);
+      const all = lone || split.older.length <= (text ? 1 : 0);
       const older = all ? current : split.older;
       const recent = all ? [] : split.recent;
-      text = await summarizeOlder(kit, older);
+      const folded = await summarizeOlder(kit, older);
+      if (lone && folded.length >= before) break;
+      text = folded;
       current = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` }, ...recent];
     }
     this.planned = current;
