@@ -60,6 +60,10 @@ function trailingBlankLines(text: string): string {
   while (from >= 2 && parts[from - 2].trim() === '') from -= 2;
   return from < parts.length && from >= 2 ? parts.slice(from).join('') : '';
 }
+const leavesOpen = (held: MemorySection) => (
+  `Section "${held.heading}" leaves a code fence or HTML block open, so the sections after it are hidden; `
+  + 'fix it with edit memory'
+);
 const refuse = (reason: string): SectionResult => ({ ok: false, reason });
 const startsSection = (body: string) => splitSections(body).sections.length > 0;
 
@@ -72,7 +76,7 @@ const swallowsNextHeading = (body: string) => !startsSection(`${closed(body)}## 
 
 function badBody(body: string): string | undefined {
   if (startsSection(body)) return 'Section text cannot hold a line that starts with "## "';
-  return swallowsNextHeading(body) ? 'Section text cannot hold an unclosed code fence' : undefined;
+  return swallowsNextHeading(body) ? 'Section text cannot hold an unclosed code fence or HTML block' : undefined;
 }
 
 /** Find the section a target names, or say why not. */
@@ -81,6 +85,7 @@ function find(parts: Sections, { heading, shown }: Target): MemorySection | stri
   if (matches.length > 1) return `More than one section is headed "${heading}"`;
   const [held] = matches;
   if (!held) return `No section "${heading}"`;
+  if (swallowsNextHeading(held.text)) return leavesOpen(held);
   return shown === undefined || held.text === shown ? held : `Section "${heading}" changed since it was read`;
 }
 
@@ -93,7 +98,9 @@ function written(parts: Sections): SectionResult {
   const meant = parts.sections.map((section) => section.heading);
   const read = splitSections(text).sections.map((section) => section.heading);
   const same = meant.length === read.length && meant.every((heading, at) => heading === read[at]);
-  return same ? { ok: true, text } : refuse('The text would hide a section, for example with an unclosed code fence');
+  if (same) return { ok: true, text };
+  const open = parts.sections.find((section) => swallowsNextHeading(section.text));
+  return refuse(open ? leavesOpen(open) : 'The text would hide a section');
 }
 
 function edit(text: string, target: Target, change: (held: MemorySection, parts: Sections) => string | undefined) {

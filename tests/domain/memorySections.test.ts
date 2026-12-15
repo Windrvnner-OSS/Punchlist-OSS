@@ -121,6 +121,20 @@ describe('memory sections', () => {
     expect(addSection(text, 'B', 'b text')).toMatchObject({ ok: false });
   });
 
+  it('names a person\'s section that leaves a fence open, and does not change or remove it', () => {
+    const text = '## A\n```\ncode\n## B\ny\n';
+    const named = { ok: false, reason: expect.stringContaining('Section "A" leaves a code fence or HTML block open') };
+    expect(replaceSection(text, { heading: 'A' }, 'fixed')).toEqual(named);
+    expect(removeSection(text, { heading: 'A' })).toEqual(named);
+    expect(addSection(text, 'C', 'c')).toEqual(named);
+  });
+
+  it('says HTML block as well when text leaves one open', () => {
+    expect(addSection('', 'A', '<div>\ntext')).toEqual({
+      ok: false, reason: 'Section text cannot hold an unclosed code fence or HTML block',
+    });
+  });
+
   it('treats a heading-looking line inside an HTML block as text', () => {
     const html = '## A\n<div>\n## not\n</div>\n\n## B\ny\n';
     expect(splitSections(html).sections.map((section) => section.heading)).toEqual(['A', 'B']);
