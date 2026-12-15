@@ -34,6 +34,7 @@ process.on('SIGTERM', () => {});
 const args = process.argv.slice(2);
 const command = args.join(' ');
 const { PUNCHLIST_APT_CALLS, PUNCHLIST_APT_STALL, PUNCHLIST_APT_ARCHIVES, PUNCHLIST_APT_CACHE_DIR } = process.env;
+const updateStatus = Number(process.env.PUNCHLIST_APT_UPDATE_STATUS || 0);
 appendFileSync(PUNCHLIST_APT_CALLS, command + '\n');
 const listing = (dir) => (existsSync(dir) ? readdirSync(dir).sort().join(',') : '');
 // what the archive held when a download ran, and what the cache held when the real install ran
@@ -43,6 +44,7 @@ if (command.includes('--download-only')) {
 } else if (command.startsWith('apt-get install')) {
   appendFileSync(PUNCHLIST_APT_CALLS, 'cache at install: ' + listing(PUNCHLIST_APT_CACHE_DIR) + '\n');
 }
+if (command === 'apt-get update') process.exitCode = updateStatus;
 if (PUNCHLIST_APT_STALL && command.startsWith(PUNCHLIST_APT_STALL)) {
   await setTimeout(3_000);
   appendFileSync(PUNCHLIST_APT_CALLS, 'finished ' + command + '\n');
@@ -72,7 +74,7 @@ exec /bin/cp "$@"
 `;
 
 /** A run of the installer: `cache` and `archives` hold package files by name; `status` is the exit code expected. */
-function runInstaller(context, { stall = '', status = 1, cache, archives, failCopyTo = '' } = {}) {
+function runInstaller(context, { stall = '', status = 1, cache, archives, failCopyTo = '', updateStatus = 0 } = {}) {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-apt-'));
   context.after(() => fs.rmSync(room, { recursive: true, force: true }));
   const calls = path.join(room, 'calls');
@@ -105,6 +107,7 @@ function runInstaller(context, { stall = '', status = 1, cache, archives, failCo
       PUNCHLIST_APT_STUB: stub,
       PUNCHLIST_APT_CALLS: calls,
       PUNCHLIST_APT_STALL: stall,
+      PUNCHLIST_APT_UPDATE_STATUS: String(updateStatus),
       PUNCHLIST_APT_FAIL_COPY_TO: failCopyTo,
       PUNCHLIST_APT_ARCHIVES: archiveDir,
       PUNCHLIST_APT_CACHE_DIR: cacheDir,
@@ -188,4 +191,16 @@ test('retries without installing when a downloaded package cannot be cached', (c
   const run = runInstaller(context, { cache: {}, failCopyTo: 'cache' });
   assert.deepEqual(run.calls, retried(download));
   assert.deepEqual(run.cached, []);
+});
+
+// A source the install does not need (a third-party repository on the runner image) can fail the index update with
+// status 100. The install steps still fail when a package it needs cannot be fetched.
+test('goes on to the download when the index update fails on a source', (context) => {
+  assert.deepEqual(runCalls(context, { status: 0, updateStatus: 100 }), [update, download, install]);
+});
+
+test('still fails the try when the download fails after a failed index update', (context) => {
+  assert.deepEqual(runCalls(context, { updateStatus: 100, stall: download }), [
+    update, download, recover, update, download, recover, update, download,
+  ]);
 });
