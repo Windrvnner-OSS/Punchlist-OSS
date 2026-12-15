@@ -3,7 +3,6 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { runChild } from '../processChild';
 import { startChildAwaitingMessage } from '../childMessage';
 import { mkdir, mkdtemp, stat, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, onTestFinished, vi } from 'vitest';
 // @ts-expect-error The builder is a standalone JavaScript script.
@@ -15,7 +14,8 @@ import { pdf } from '../backend/docsKit';
 import { fixture, processTimeout, seed } from './hostLifecycleHarness';
 
 test('the CLI emits a Node worker beside the host that reports missing model files', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'punchlist-built-meaning-'));
+  await mkdir('out', { recursive: true });
+  const root = await mkdtemp(path.resolve('out/punchlist-built-meaning-'));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const program = path.join(root, 'dist-cli');
   await buildCli(program, { realModel: false });

@@ -60,7 +60,11 @@ export function notedFailure<T>(result: Result<T>, what: string): Result<T> {
 export function noted(error: unknown, what: string): void {
   // a call a stop ended is no failure (src/backend/stopCut.ts), as VS Code's error handler skips a cancellation
   if ((error as { stopCut?: unknown } | null)?.stopCut === true) return;
-  const note = { what, text: textOf(error) };
+  recordNote({ what, text: textOf(error) });
+}
+
+/** Record an already formatted note, including notes received from a worker. */
+export function recordNote(note: ErrorNote): void {
   // a note made while a note is being kept (the log's own write failing) goes to stderr: it cannot loop
   if (recording) {
     toStderr(note);
@@ -71,7 +75,7 @@ export function noted(error: unknown, what: string): void {
     sink(note);
   } catch (sinkFailure) {
     // the sink broke: say so and still say what the ignored error said
-    toStderr({ what: `a note could not be kept (${textOf(sinkFailure)}) ${what}`, text: note.text });
+    toStderr({ what: `a note could not be kept (${textOf(sinkFailure)}) ${note.what}`, text: note.text });
   } finally {
     recording = false;
   }

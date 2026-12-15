@@ -8,10 +8,12 @@ import { control, type Control } from '../control';
 import type { MeaningModel } from '../domain/meaningSearch';
 import type { MeaningCandidatePair, MeaningCoverage, MeaningRanking, MeaningSearch } from '../backend/meaningSearch';
 import { errorText, fail } from '../domain/result';
+import { type ErrorNote, recordNote } from '../ports/errorNotes';
 import { LATE, settledWithin } from './boundedWait';
 
 export interface MeaningWorkerOptions {
   localPath: string;
+  sharedPath?: string;
   modelPath: string;
   model: MeaningModel;
   retries: number;
@@ -28,7 +30,9 @@ export type MeaningRequest =
   | { kind: 'scoreCandidatePairs'; dealId: string; pairs: readonly MeaningCandidatePair[]; known?: KnownMeaningScores }
   | { kind: 'endIngestion' | 'close' };
 
-export type MeaningReply = { id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' });
+export type MeaningReply =
+  | ({ id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' }))
+  | { note: ErrorNote };
 
 type PutRequest = Extract<MeaningRequest, { kind: 'put' }>;
 type WorkerCall = Exclude<MeaningRequest, PutRequest> | (Omit<PutRequest, 'port'> & {
@@ -77,6 +81,10 @@ class WorkerConnection {
 
   constructor(private readonly worker: Worker, private readonly inactivityMs: number) {
     worker.on('message', (reply: MeaningReply) => {
+      if ('note' in reply) {
+        recordNote(reply.note);
+        return;
+      }
       const call = this.pending.get(reply.id);
       if (!call) return;
       if ('error' in reply) call.reject(Object.assign(new Error(reply.error), { code: reply.code }));
@@ -312,12 +320,12 @@ export const bundledMeaningModels = (program: string) => path.join(program, 'mea
 
 export function hostMeaning(
   localPath: string, search: Pick<Control['search'], 'meaningSearch' | 'meaningModel'> = control.search,
-  program = path.dirname(fileURLToPath(import.meta.url)), spawn = spawnWorker,
+  program = path.dirname(fileURLToPath(import.meta.url)), spawn = spawnWorker, sharedPath?: string,
 ): MeaningSearch | undefined {
   if (!search.meaningSearch) return undefined;
   const modelPath = bundledMeaningModels(program);
   const workerPath = path.join(program, 'meaning-worker.mjs');
   return startMeaningWorker({
-    localPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,
+    localPath, sharedPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,
   }, spawn);
 }

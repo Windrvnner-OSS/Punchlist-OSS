@@ -1,7 +1,10 @@
 import { on } from 'node:events';
 import { type MessagePort, parentPort } from 'node:worker_threads';
 import { openMeaningIndex } from '../backend/meaningIndex';
+import { meaningModelSpec } from '../backend/meaningModels';
+import { MeaningShare, meaningShareKey } from '../backend/meaningShare';
 import type { MeaningEncoder, MeaningSearch } from '../backend/meaningSearch';
+import { installErrorNotes } from '../ports/errorNotes';
 import { errorText } from '../domain/result';
 import type { MeaningReply, MeaningRequest, MeaningWorkerOptions } from './meaningWorkerClient';
 
@@ -42,18 +45,26 @@ async function handle(search: MeaningSearch, request: MeaningRequest): Promise<u
   }
 }
 
+function workerIndex(options: MeaningWorkerOptions, encoder: MeaningEncoder): MeaningSearch {
+  const { localPath, model, modelPath, sharedPath, retries } = options;
+  // The index calls this inside its per-pass try so a failed key or folder still allows local indexing.
+  const shared = sharedPath ? () => new MeaningShare(
+    sharedPath, model, meaningShareKey(modelPath), meaningModelSpec(model).dimensions,
+  ) : undefined;
+  return openMeaningIndex({ localPath, model, encoder, shared, retry: { retries } });
+}
+
 export function serveMeaningWorker(
-  options: MeaningWorkerOptions, encoder: MeaningEncoder, search = openMeaningIndex({
-    localPath: options.localPath, model: options.model, encoder,
-    retry: { retries: options.retries },
-  }),
+  options: MeaningWorkerOptions, encoder: MeaningEncoder, search?: MeaningSearch,
 ): void {
   const port = parentPort;
   if (!port) throw new Error('Meaning search requires a worker thread.');
   const reply = (message: MeaningReply) => port.postMessage(message);
+  installErrorNotes((note) => reply({ note }));
+  const index = search ?? workerIndex(options, encoder);
   port.on('message', async ({ id, request }: { id: number; request: MeaningRequest }) => {
     try {
-      reply({ id, value: await handle(search, request) });
+      reply({ id, value: await handle(index, request) });
     } catch (error) {
       const missingModel = (error as NodeJS.ErrnoException | null)?.code === 'missingModel';
       reply({ id, error: errorText(error), ...(missingModel && { code: 'missingModel' }) });

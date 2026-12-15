@@ -3,12 +3,12 @@ import { createReadStream, existsSync, lstatSync, readFileSync, readdirSync } fr
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const staging = new URL('../vendor/meaning-models/SHA256SUMS', import.meta.url);
+export const meaningModelManifest = new URL('../vendor/meaning-models/SHA256SUMS', import.meta.url);
 const models = ['medium', 'small'];
 const runtime = ['config.json', 'onnx/model_quantized.onnx', 'tokenizer.json', 'tokenizer_config.json'];
 const stagingFiles = ['README.md', 'SHA256SUMS'];
 const runtimePaths = models.flatMap((model) => runtime.map((file) => model + '/' + file));
-/** Every file a bundled program carries for the meaning models: the runtime files and each model's license. */
+/** The model payload files pinned by SHA256SUMS, including each model's license. */
 export const bundledFiles = [...runtimePaths, ...models.map((model) => model + '/LICENSE')];
 
 function checksums(manifest) {
@@ -36,7 +36,12 @@ function* payload(root, folder = '') {
   }
 }
 
-export async function checkMeaningModels(root, { manifest = staging, licenses = true } = {}) {
+export async function checkMeaningModels(
+  root, { manifest = meaningModelManifest, licenses = true, bundled = false } = {},
+) {
+  if (bundled && !readFileSync(join(root, 'SHA256SUMS')).equals(readFileSync(manifest))) {
+    throw new Error('Bundled meaning model manifest differs from the pinned manifest.');
+  }
   const hashes = checksums(manifest);
   const required = licenses ? bundledFiles : runtimePaths;
   const allowed = new Set([...required, ...stagingFiles]);
