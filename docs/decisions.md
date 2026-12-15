@@ -172,14 +172,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
   Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
   someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
-  Decision: All five Q&A log formats probe both owner files. A save holds an Excel-layout owner file for XLSX and
-  XLSM and a LibreOffice-layout lock for XLS, ODS and CSV, with the OS user name, only while it writes; read, refresh
-  and status hold none. A leftover of this app's own is recognised from a durable intent record and its exact bytes,
-  never by age or process id. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up to
-  `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only when
-  the lock file does. Recognising a leftover relies on the exclusive host endpoint (one host per install profile),
-  so no other process of this install can hold a live claim. A lock is a marker file: editors that read it show who
-  has the log, but this app cannot make another program refuse to edit (#2451).
+  Decision: A save holds LibreOffice's lock only while it writes: the native lock `.~lock.<file>#` for every format,
+  plus the Office-style owner file `~$<file>` for XLSX and ODS (not XLSM, XLS or CSV). Both are placed without
+  replacing anything, and every format probes both. A leftover native lock is ours when its user name, host and
+  profile URL equal ours (the time is not compared); a leftover owner file is ours when its name equals ours. Anything
+  else is busy and never touched, and release removes a file only when it passes the same test. Read, refresh and
+  status hold none. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
+  times (default 40) without clearing a foreign lock. A retry reports who has it open only when the lock file does.
+  One host per install profile holds the exclusive endpoint, so no other process of this install holds a live lock. A
+  lock is a marker file: editors that read it show who has the log, but this app cannot make another program refuse to
+  edit, and it does not hide the lock file (#2451).
 - The Office owner file `~$<file>` names its owner by LibreOffice's layout: byte 0 and a UTF-16 length, each 1 to 52
   (read independently), and a UTF-16 name at byte 57 (length at 55) for Excel or byte 56 (length at 54) for Word,
   told apart by a space at byte 54 with data before it. A LibreOffice lock names its display name, else its user
