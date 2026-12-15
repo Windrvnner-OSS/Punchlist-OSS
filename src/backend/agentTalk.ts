@@ -229,8 +229,8 @@ export class KeptConversation {
 
   /**
    * A chat too long to send is cut to a summary of it all (fast model) after the person's own recent messages as
-   * written, as Codex does; the full chat stays saved. A service that compacts on its own side is sent the whole chat unless it
-   * would not fit the input at all.
+   * written, as Codex does; the full chat stays saved. A service that compacts on its own side is sent the whole
+   * chat unless it would not fit the input at all.
    */
   async planEarlier(turn: Turn, system: string): Promise<void> {
     const { kit, question } = this.run;

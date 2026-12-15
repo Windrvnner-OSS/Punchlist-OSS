@@ -995,7 +995,10 @@ describe('a kept conversation', () => {
 
   describe('a chat too long for the model is summarized by the fast model', () => {
     const isSummary = (c: Call) => !!c.system?.includes('checkpointing a conversation');
-    const longChat = () => said(Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility? ${'Clause detail about the facility. '.repeat(12)}`));
+    const filler = 'Clause detail about the facility. '.repeat(12);
+    const longChat = () => said(
+      Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility? ${filler}`),
+    );
     const script = (c: Call, n: number) =>
       isSummary(c) ? { summary: `Earlier talk, part ${n}.` } : citedSearchReply(c);
 
