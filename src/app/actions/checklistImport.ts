@@ -12,6 +12,7 @@ import { checklistDestination, checklistDestinationRefusal } from '../checklistR
 import type { ChecklistReviewReading } from '../checklistReadingData';
 import type { Store } from '../store';
 import { settled } from '../settled';
+import { validChecklistParts } from '../../domain/checklistImport';
 import { FirmLayerList, ListItem } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
 import { isPosition, NOT_IN_PREVIEW } from './importParts';
@@ -35,11 +36,17 @@ const PreviewInput = z.union([
   ChecklistPasteInput.extend(options),
 ]);
 
-const RewordingInput = z.object({
+const rewordingPosition = {
   at: z.number().int().nonnegative().describe('The position of the item the rewording is for'),
-  text: z.string().describe('The suggested wording'),
   earlier: z.boolean().optional().describe('True when a person took this wording when the list was last brought in'),
-});
+};
+const RewordingInput = z.union([
+  z.strictObject({ ...rewordingPosition, text: z.string().describe('The suggested wording') }),
+  z.strictObject({
+    ...rewordingPosition,
+    parts: z.array(z.string().refine((part) => !!part.trim())).min(2).describe('The suggested split in source order'),
+  }),
+]);
 
 const positions = (what: string) => z.array(z.number()).optional().describe(what);
 
@@ -50,7 +57,7 @@ const ApplyInput = z.object({
   file,
   rewords: z.array(RewordingInput).optional().describe('The suggested rewordings, as the preview returned them'),
   remove: positions('The positions of items to leave out, such as those that repeat another'),
-  useReword: positions('The positions of items to bring in with their suggested rewording'),
+  useReword: positions('The positions of items to bring in with their suggested rewording or split'),
   revisions: ListReviewRevisions
     .describe('The revisions the preview was made against, as it returned them; refused if they changed since'),
 });
@@ -58,7 +65,10 @@ const ApplyInput = z.object({
 /** Whether every chosen position is one the preview returned: an item to remove, an item reworded to take. */
 function inPreview(input: z.infer<typeof ApplyInput>) {
   const isItem = (at: number) => isPosition(at, input.items.length);
-  const reworded = new Set((input.rewords ?? []).map((rewording) => rewording.at));
+  const rewords = input.rewords ?? [];
+  if (!rewords.every((wording) => isItem(wording.at) &&
+    (!('parts' in wording) || validChecklistParts(wording.parts, input.items[wording.at].text)))) return false;
+  const reworded = new Set(rewords.map(({ at }) => at));
   const isReworded = (at: number) => isItem(at) && reworded.has(at);
   return (input.remove ?? []).every(isItem) && (input.useReword ?? []).every(isReworded);
 }
