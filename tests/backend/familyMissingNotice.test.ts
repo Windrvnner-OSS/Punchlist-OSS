@@ -85,9 +85,10 @@ it('names only the gone rendition, not a lost current, if a sibling rendition of
   expect(notices(family)).toEqual([{ docId: 'sibling', notice: '"Terms v2.pdf" is no longer in the room.' }]);
 });
 
-it('puts one notice on the first rendition when the entire newest version is gone', () => {
+it('puts one notice on the first rendition and names every gone rendition when the newest version is gone', () => {
   const [family] = families([older, missingNewer, { ...sibling, gone: true }], [], [withRenditions()]);
-  const notice = '"Terms v2.docx" is no longer in the room; "Terms v1.pdf" is now current.';
+  const notice = '"Terms v2.docx" is no longer in the room; "Terms v1.pdf" is now current.'
+    + ' "Terms v2.pdf" is no longer in the room.';
   expect(notices(family)).toEqual([{ docId: 'sibling', notice }]);
 });
 
