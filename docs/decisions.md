@@ -640,6 +640,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: A missing current draft stays flagged. The next newest remaining draft by saved order, or the lone
   remaining draft, becomes current. An unknown order among multiple remaining drafts leaves current unset (#1801).
+- Decision: A missing current draft carries a plain-language `notice` in `ListFamilies` and `GetDocument` drafts, and
+  text-mode commands print each notice as a `Warning:` line on stderr. The command still succeeds (#1801).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
   this PC cannot read stays out of this round and is retried on the next round or restart. Other readable pairs
   settle normally. Formats without family text are never nominated. Comparison page loss holds only the comparison
