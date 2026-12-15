@@ -258,7 +258,7 @@ const points = (had: string[]) => Array.from({ length: 164 }, (_, k) => {
   const after = earlierPoints.get(k);
   return {
     n: String(k + 1), text: `Point ${k + 1} as counsel wrote it.`,
-    title: join || after !== undefined ? '' : `Point ${k + 1}`,
+    title: `Point ${k + 1}`,
     workstream: k % 2 ? 'Legal' : 'Financial', join, after,
   };
 });
@@ -319,8 +319,10 @@ describe('importing an issues list', () => {
     expect(made.length).toBe(137); expect(all.length).toBe(263);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Imported 137 findings · 27 already raised');
     // newest first, the imported findings come first and in the list's order
+    // each new finding has the title it was reviewed with and counsel's exact words as its body
+    const madeFrom = reviewed.filter(({ join, after }) => !join && after === undefined);
     expect(made.map(({ title, body }) => ({ title, body }))).toEqual(
-      reviewed.filter(({ title }) => title).map(({ title, text }) => ({ title, body: [text] })),
+      madeFrom.map(({ title, text }) => ({ title, body: [text] })),
     );
     const p2 = made.find((f) => f.title === 'Point 2')!;
     expect(p2).toMatchObject({ body: ['Point 2 as counsel wrote it.'], workstream: 'Legal', origin: 'human', status: 'open', onLists: [{ doc: DOC, list: LIST, n: '2', text: 'Point 2 as counsel wrote it.' }] });

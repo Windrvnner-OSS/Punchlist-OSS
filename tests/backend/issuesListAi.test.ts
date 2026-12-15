@@ -201,24 +201,22 @@ describe('reading an issues list', () => {
     expect(t.r.ok).toBe(false);
     expect(t.s.calls.filter(isSort).length).toBe(4);                                     // the whole, then that one point three times
   });
-  it('re-asks only points with missing, blank or non-string titles unless they name a valid match', async () => {
-    const invalid = new Map([[2, undefined], [3, '  \t'], [4, 42]] as [number, unknown][]);
+  it('re-asks only points with a missing, blank or non-string title, even when they name a match', async () => {
+    const bad: [number, unknown][] = [[1, undefined], [2, undefined], [3, '  \t'], [4, 42], [61, undefined]];
+    const invalid = new Map(bad);
     const sort = (call: Call) => {
       const { points } = sorter()(call);
       if (points.length !== LIST.length) return { points };
-      return { points: points.map((row) => {
-        if (row.p === 1 || row.p === 61) return { ...row, title: undefined };
-        return invalid.has(row.p) ? { ...row, title: invalid.get(row.p) } : row;
-      }) };
+      return { points: points.map((row) => (invalid.has(row.p) ? { ...row, title: invalid.get(row.p) } : row)) };
     };
     const { r, s } = await read(stand(LIST, { sort }));
-    expect(s.calls.filter(isSort).slice(1).map(pointsAsked)).toEqual([[2, 3], [4]]);
+    expect(s.calls.filter(isSort).slice(1).map(pointsAsked)).toEqual([[1, 2, 3], [4, 61]]);
     const { points } = val(r);
-    expect(points[0]).toMatchObject({ title: '', same: { finding: 'f0' } });
-    expect(points[60]).toMatchObject({ title: '', same: { point: 25 } });
+    expect(points[0]).toMatchObject({ title: 'Point 1 title', same: { finding: 'f0' } });
+    expect(points[60]).toMatchObject({ title: 'Point 61 title', same: { point: 25 } });
     expect(points.slice(1, 4).map(({ title }) => title)).toEqual(['Point 2 title', 'Point 3 title', 'Point 4 title']);
   });
-  it('fails the whole list when a point never gets a title or a match', async () => {
+  it('fails the whole list when a point never gets a title', async () => {
     const sort = (call: Call) => ({
       points: sorter()(call).points.map((row) => row.p === 9 ? { ...row, title: undefined } : row),
     });
@@ -432,9 +430,8 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
       title: `F${k}`, text: '' }));
     const sort = (call: Call) => {
       const first = call.prompt.includes(`BEGIN DOCUMENT TEXT ${F[0].id}\n`);
-      const second = !first && !call.prompt.includes(`BEGIN DOCUMENT TEXT ${F.at(-1)!.id}\n`);
       return { points: pointsAsked(call).map((p) => ({
-        p, title: p === 1 && !second ? undefined : modelTitle(p),
+        p, title: modelTitle(p),
         workstream: 'Legal', same: p === 1 && first ? F[0].id : '',
       })) };
     };

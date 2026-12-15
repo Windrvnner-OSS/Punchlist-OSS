@@ -209,7 +209,7 @@ it('says how many points wait on a finding in two versions while the rest import
 it('says so when one point waits on a finding in two versions and nothing imports', async () => {
   const { store, dealId, joined, dispatch, repo } = await conflictedDeal();
   store.services.ai.issuesList = vi.fn(async () => ok({
-    points: [{ ...points[0], title: '', same: { finding: joined[0].id } }],
+    points: [{ ...points[0], same: { finding: joined[0].id } }],
   }));
   const before = await repo.list('finding', dealId);
   const applied = val(await dispatch('ApplyIssuesList', { path }));
