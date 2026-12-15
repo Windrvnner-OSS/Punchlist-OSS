@@ -104,8 +104,9 @@ export function resumeLooks(store: AutoRunHost): void {
   for (const dealId of Object.keys(store.get().deals)) {
     const { looking } = readRecord(store, dealId);
     if (looking === undefined) continue;
+    // a declined look keeps its mark: the look that recovers it consumes it, so what that look finds owes nothing
     editRecord(store, dealId, (record) => (looking === 'declined'
-      ? { ...record, looking: undefined, declinedAt: store.services.clock.now() }
+      ? { ...record, declinedAt: store.services.clock.now() }
       : { ...record, looking: undefined, owed: 'now', declinedAt: undefined, ...noError }));
   }
 }

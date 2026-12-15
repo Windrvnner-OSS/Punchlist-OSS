@@ -1,7 +1,7 @@
 // @vitest-environment node
 // A folder look that started but never recorded its end (the host stopped between) still owes its follow-up (#1739).
 import { describe, expect, it, vi } from 'vitest';
-import { endLooking, markLooking, oweAfterRun, readRecord } from '../../src/app/autoRun';
+import { confirmQuiet, endLooking, markLooking, oweAfterRun, readRecord } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
 import { owingDeal } from './autoRunKit';
 
@@ -29,8 +29,19 @@ describe('a look that was running when the host stopped', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     stop();
     expect(d.calls).toEqual([]);
-    expect(d.record().looking).toBeUndefined();
+    expect(d.record()).toMatchObject({ owed: false, looking: 'declined', declinedAt: expect.any(String) });
+  });
+
+  it('keeps the decline until the recovered look ends, so what that look finds owes nothing', async () => {
+    const d = await nothingOwed();
+    markLooking(d.store, d.dealId, true);
+    const stop = watchAutoRun(d.store);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    stop();
+    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: false, declined: false });
+    confirmQuiet(d.store, d.dealId);
     expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
+    expect(d.record().looking).toBeUndefined();
   });
 
   it('is forgotten once the look recorded its end, with or without documents', async () => {
