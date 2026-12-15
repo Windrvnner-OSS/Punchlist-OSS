@@ -121,6 +121,21 @@ describe('memory sections', () => {
     expect(addSection(text, 'B', 'b text')).toMatchObject({ ok: false });
   });
 
+  it('reads a heading with a tab after the hashes, as CommonMark does, and writes it back as it was', () => {
+    const tabbed = '##\tA\nx\n## B\ny\n';
+    expect(splitSections(tabbed).sections.map((section) => section.heading)).toEqual(['A', 'B']);
+    expect(joinSections(splitSections(tabbed))).toBe(tabbed);
+    expect(replaceSection(tabbed, { heading: 'A', shown: 'x\n' }, 'z')).toEqual({
+      ok: true, text: '##\tA\nz\n## B\ny\n',
+    });
+  });
+
+  it('does not grow the blank lines when the replacement already ends with them', () => {
+    const text = '## A\nx\n\n## B\ny\n';
+    const again = replaceSection(text, { heading: 'A', shown: 'x\n\n' }, 'x\n\n');
+    expect(again).toEqual({ ok: true, text });
+  });
+
   it('names a person\'s section that leaves a fence open, and does not change or remove it', () => {
     const text = '## A\n```\ncode\n## B\ny\n';
     const named = { ok: false, reason: expect.stringContaining('Section "A" leaves a code fence or HTML block open') };

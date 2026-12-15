@@ -7,13 +7,14 @@ import { memoryLines } from './dealMemory';
  * operation names its target by heading plus the text the model was shown and is refused when either no longer
  * matches, as Claude's memory tool refuses a missing or non-unique `str_replace` (#1739).
  */
-export type MemorySection = { heading: string; text: string; eol: string };
+export type MemorySection = { heading: string; text: string; eol: string; mark: string };
 type Sections = { preamble: string; sections: MemorySection[] };
 /** `shown` is the text the model read; it is left out for a section the batch itself has already changed. */
 export type Target = { heading: string; shown?: string };
 export type SectionResult = { ok: true; text: string } | { ok: false; reason: string };
 
-const HEADING = /^## (.+)$/;
+// The hashes and the space or tab after them stay as written; CommonMark allows either (#1739).
+const HEADING = /^(##[ \t]+)(.+)$/;
 
 // `html` is on so an HTML block is recognised as one, as CommonMark reads it; only block structure is used.
 const markdown = new MarkdownIt({ html: true });
@@ -37,8 +38,8 @@ export function splitSections(text: string): Sections {
   for (let at = 0; at < parts.length; at += 2) {
     const line = parts[at];
     const eol = parts[at + 1] ?? '';
-    const heading = starts.has(at / 2) ? HEADING.exec(line)?.[1] : undefined;
-    if (heading !== undefined) result.sections.push({ heading, text: '', eol });
+    const found = starts.has(at / 2) ? HEADING.exec(line) : null;
+    if (found) result.sections.push({ heading: found[2], text: '', eol, mark: found[1] });
     else if (result.sections.length) result.sections[result.sections.length - 1].text += line + eol;
     else result.preamble += line + eol;
   }
@@ -46,7 +47,7 @@ export function splitSections(text: string): Sections {
 }
 
 export function joinSections({ preamble, sections }: Sections): string {
-  return preamble + sections.map(({ heading, text, eol }) => `## ${heading}${eol}${text}`).join('');
+  return preamble + sections.map(({ heading, text, eol, mark }) => `${mark}${heading}${eol}${text}`).join('');
 }
 
 /** A body ends its last line, so the next heading starts on a line of its own. */
@@ -117,7 +118,10 @@ export function replaceSection(text: string, target: Target, body: string): Sect
   return edit(text, target, (held) => {
     // A heading that ended the text has no line break yet; its new body needs one after it.
     held.eol ||= '\n';
-    held.text = closed(body, held.eol) + trailingBlankLines(held.text);
+    const next = closed(body, held.eol);
+    const blanks = trailingBlankLines(held.text);
+    const alreadyEnds = blanks !== '' && next.endsWith(blanks) && /[\r\n]$/.test(next.slice(0, -blanks.length));
+    held.text = alreadyEnds ? next : next + blanks;
     return undefined;
   });
 }
@@ -152,6 +156,6 @@ export function addSection(text: string, heading: string, body: string): Section
   const eol = last?.eol || '\n';
   if (last && !/[\r\n]$/.test(last.text)) last.text += eol;
   if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += eol;
-  parts.sections.push({ heading, text: closed(body, eol), eol });
+  parts.sections.push({ heading, text: closed(body, eol), eol, mark: '## ' });
   return written(parts);
 }
