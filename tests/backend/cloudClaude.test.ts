@@ -354,3 +354,55 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     expect(errorText(failed)).toContain('body read failed');
   });
 });
+
+describe('cloud Claude structured replies', () => {
+  const schema = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] };
+  const format = { type: 'json_schema', schema: { ...schema, additionalProperties: false } };
+
+  async function sentConfig(
+    route: Parameters<typeof cloudClaudeService>[0]['route'],
+    options: Partial<Parameters<typeof cloudClaudeService>[0]> = {},
+  ) {
+    let body: { output_config?: unknown } = {};
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key: tokenHolder({ waitMs: 100, token: 'a-key' }),
+      models: MODELS,
+      fetch: async (_url, init) => {
+        body = JSON.parse(String(init?.body));
+        return Response.json({ content: [{ type: 'text', text: '{"text":"a"}' }] });
+      },
+      ...options,
+    });
+    await service.complete({ model: 'fast', prompt: 'q', schema });
+    return body.output_config;
+  }
+
+  const bedrock = { provider: 'bedrock', region: 'us-east-1' } as const;
+  const vertex = { provider: 'vertex' } as const;
+  const models = { ...MODELS, fast: 'claude-sonnet-4-6' };
+
+  it('sends the closed schema to Bedrock', async () => {
+    expect(await sentConfig(bedrock)).toEqual({ format });
+  });
+
+  it('keeps Bedrock effort beside the format', async () => {
+    expect(await sentConfig(bedrock, { efforts: { fast: 'low' } })).toEqual({ effort: 'low', format });
+  });
+
+  it('omits the Vertex format by default while keeping effort', async () => {
+    expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
+    expect(await sentConfig(vertex, { models })).toBeUndefined();
+  });
+
+  it.each(['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-opus-4-6'])(
+    'sends the format to Vertex for %s with opt-in', async (fast) => {
+      const options = { models: { ...MODELS, fast }, structuredOutputs: true };
+      expect(await sentConfig(vertex, options)).toEqual({ format });
+    },
+  );
+
+  it('omits the format on an unlisted Vertex model even with opt-in', async () => {
+    const options = { structuredOutputs: true };
+    expect(await sentConfig(vertex, options)).toBeUndefined();
+  });
+});
