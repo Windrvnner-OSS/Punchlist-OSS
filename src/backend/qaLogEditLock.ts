@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { hostPathCaseKey } from './hostPath';
+import { closeHeldLockFile, createHeldLockFile, holdsLockFilesOpen } from './qaLogDeleteOnClose';
 import { inUseByAnotherProgram } from './qaLogInUse';
 import type { LogLater } from '../ports/qaLogs';
 import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath } from './qaLogOfficeLock';
@@ -13,12 +14,21 @@ import { nativeLockFields, nativeLockName, officeOwnerName, safeName } from './q
 import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
 /**
+ * #2451: A lock file one write holds: whether this write created it or adopted it (a leftover of ours), and on
+ * Windows the descriptor of one it created, held open with delete-on-close until release.
+ */
+export interface HeldLockFile {
+  readonly path: string;
+  readonly created: boolean;
+  readonly fd?: number;
+}
+/**
  * #2451: The lock files one write holds, native first: those it created and those of ours it adopted (a crash
  * leftover), so release removes them and a save notices one that vanished.
  */
 export interface EditClaim {
   readonly workbook: string;
-  readonly files: readonly string[];
+  readonly files: readonly HeldLockFile[];
 }
 export type EditLockResult = { status: 'held'; claim: EditClaim } | { status: 'busy'; by?: string };
 /** #2451: Who this install is in a lock file: LibreOffice's user name, host and profile URL. */
@@ -29,6 +39,8 @@ export interface LockIdentity {
 }
 export interface EditLockOptions extends LockIdentity {
   now?: () => Date;
+  /** The platform whose way of holding lock files is used (`holdsLockFilesOpen`); tests set it. */
+  platform?: NodeJS.Platform;
 }
 export interface EditLocks {
   /** The identity the lock files of this service name. */
@@ -128,19 +140,24 @@ const busyResult = (identity: LockIdentity, folder: string, file: string): EditL
 });
 
 /**
- * Stage the complete bytes beside the log, then place them without replacing anything (LibreOffice inserts its lock
- * with ReplaceExisting=false). A hard link first; on a share that cannot link (FAT, exFAT, some network shares)
- * `placeWithoutReplacing` falls back to an exclusive create.
+ * Place the lock file without replacing anything (LibreOffice inserts its lock with ReplaceExisting=false). On
+ * Windows it is created new with delete-on-close and its descriptor is returned (`createHeldLockFile`). Elsewhere the
+ * complete bytes are staged beside the log and placed: a hard link first; on a share that cannot link (FAT, exFAT,
+ * some network shares) `placeWithoutReplacing` falls back to an exclusive create.
  */
-function publish(lockPath: string, bytes: Buffer): 'published' | 'taken' {
+function publish(lockPath: string, bytes: Buffer, platform: NodeJS.Platform): { fd?: number } | 'taken' {
   const place = (from: string, to: string) =>
     placeWithoutReplacing(from, to, undefined, {
       cleanFailure: true,
       reportLinkFailure: (error: unknown) => noted(error, 'linking an owner file'),
     });
   try {
+    if (holdsLockFilesOpen(platform)) {
+      const fd = createHeldLockFile(lockPath, bytes);
+      return fd === 'taken' ? fd : { fd };
+    }
     replaceFile(lockPath, bytes, { place });
-    return 'published';
+    return {};
   } catch (error) {
     if (isKind(error, 'EEXIST')) {
       expected(error, 'EEXIST');
@@ -150,18 +167,19 @@ function publish(lockPath: string, bytes: Buffer): 'published' | 'taken' {
   }
 }
 
-/** A lock file taken by this call, and whether this call created it, so a refusal removes only those. */
-type Taken = { path: string; created: boolean };
-
 /**
  * Create the lock file, or adopt one already there that is ours by `ownLock` (a crash leftover, as LibreOffice
  * adopts its own lock). Undefined: someone else's.
  */
-function takeLockFile(identity: LockIdentity, lockPath: string, bytes: Buffer): Taken | undefined {
-  if (publish(lockPath, bytes) === 'published') return { path: lockPath, created: true };
+function takeLockFile(o: EditLockOptions, lockPath: string, bytes: Buffer): HeldLockFile | undefined {
+  const placed = publish(lockPath, bytes, o.platform ?? process.platform);
+  if (placed !== 'taken') return { path: lockPath, created: true, ...placed };
   const found = readLockFile(lockPath, MAX_OWNER_READ);
-  return found && ownLock(identity, lockPath, found) ? { path: lockPath, created: false } : undefined;
+  return found && ownLock(o, lockPath, found) ? { path: lockPath, created: false } : undefined;
 }
+
+const noteForeign = (lockPath: string) =>
+  noted(new Error(`The lock file ${lockPath} is not ours, so it was left untouched`), 'releasing a lock');
 
 /**
  * #2451: Remove a lock file when it is ours by what it says, as LibreOffice's RemoveFile: read, test, unlink. Like
@@ -175,10 +193,26 @@ function removeIfOurs(identity: LockIdentity, lockPath: string): void {
       fs.unlinkSync(lockPath);
       return;
     }
-    noted(new Error(`The lock file ${lockPath} is not ours, so it was left untouched`), 'releasing a lock');
+    noteForeign(lockPath);
   } catch (error) {
     noted(error, 'removing our lock file');
   }
+}
+
+/**
+ * #2451: Give up one lock file of a claim. One held open (Windows) is closed and the OS removes it; it is never
+ * unlinked by name. Its check by content stays: a file that replaced ours by rename is another file, which the close
+ * leaves untouched, and it is noted. A file rewritten in place is still the one we hold, so the close removes it (a
+ * known limit). An adopted leftover is removed by `removeIfOurs`.
+ */
+function letGo(identity: LockIdentity, held: HeldLockFile): void {
+  if (held.fd === undefined) {
+    removeIfOurs(identity, held.path);
+    return;
+  }
+  const found = readLockFile(held.path, MAX_OWNER_READ);
+  if (found && !ownLock(identity, held.path, found)) noteForeign(held.path);
+  closeHeldLockFile(held.fd, held.path);
 }
 
 /**
@@ -198,7 +232,7 @@ function mustReadAsOurs(identity: LockIdentity, lockPath: string, bytes: Buffer)
  * other extension is Excel's own, so it is busy. If any step refuses, remove what this call created and report busy.
  * A lock file that would not read back as ours is never written: the acquire throws and creates nothing.
  */
-function takeLockFiles(o: EditLockOptions, folder: string, file: string): string[] | undefined {
+function takeLockFiles(o: EditLockOptions, folder: string, file: string): HeldLockFile[] | undefined {
   const at = (o.now ?? (() => new Date()))();
   const wanted: [string, Buffer][] = [
     [nativeLockPath(folder, file), nativeOwnerBytes({ user: o.user, host: o.host, at, profileUrl: o.profile })],
@@ -207,9 +241,9 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): string
   const officeStyle = OFFICE_STYLE_EXTENSIONS.includes(path.extname(file).toLowerCase());
   if (officeStyle) wanted.push([officePath, excelOwnerBytes(o.user)]);
   for (const [lockPath, bytes] of wanted) mustReadAsOurs(o, lockPath, bytes);
-  const taken: Taken[] = [];
+  const taken: HeldLockFile[] = [];
   const rollBack = () => {
-    for (const item of taken) if (item.created) removeIfOurs(o, item.path);
+    for (const item of taken) if (item.created) letGo(o, item);
   };
   try {
     for (const [lockPath, bytes] of wanted) {
@@ -222,7 +256,7 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): string
     throw error;
   }
   const refused = taken.length < wanted.length || (!officeStyle && !!readLockFile(officePath, MAX_OWNER_READ));
-  if (!refused) return taken.map((item) => item.path);
+  if (!refused) return taken;
   rollBack();
   return undefined;
 }
@@ -247,7 +281,7 @@ export function editLocks(o: EditLockOptions): EditLocks {
   function release(claim: EditClaim): void {
     // Forget the claim first; the lock files follow, and nothing here throws.
     claims.delete(claim.workbook);
-    for (const lockPath of claim.files) removeIfOurs(o, lockPath);
+    for (const held of claim.files) letGo(o, held);
     if (claims.size === 0) for (const resolve of waiting.splice(0)) resolve();
   }
 
@@ -267,9 +301,9 @@ export function editLocks(o: EditLockOptions): EditLocks {
  * here alone, so dropping this helper is the way back to LibreOffice's holder rule.
  */
 function lostOwnLock(identity: LockIdentity | undefined, claim: EditClaim | undefined): boolean {
-  return !!claim?.files.some((lockPath) => {
-    const found = readLockFile(lockPath, MAX_OWNER_READ);
-    return !found || !ownLock(identity, lockPath, found);
+  return !!claim?.files.some((held) => {
+    const found = readLockFile(held.path, MAX_OWNER_READ);
+    return !found || !ownLock(identity, held.path, found);
   });
 }
 

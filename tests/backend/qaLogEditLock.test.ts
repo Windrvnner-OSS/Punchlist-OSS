@@ -62,7 +62,7 @@ describe('acquire and release', () => {
   it('removes both lock files on release', () => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
-    expect(claim.files.map((held) => path.basename(held)).sort()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
+    expect(claim.files.map((held) => path.basename(held.path)).sort()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
     locks.release(claim);
     expect(names()).toEqual([]);
     expect(locks.acquire(folder, 'log.xlsx').status).toBe('held'); // the claim was forgotten too
