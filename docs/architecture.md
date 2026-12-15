@@ -1122,8 +1122,8 @@ as written (#2311).
   until it has published and archived, then releases it in `finally`. The lock is LibreOffice's: the native lock file
   beside the log for every format, plus the Office-style owner file for XLSX and ODS, each owned by the same test
   LibreOffice uses. `saveLog` checks that the lock files are still as the lock left them at its start and again
-  just before the live workbook moves, so a program that opened the log meanwhile stops the save with `reason: 'busy'` and changes
-  nothing. Other stops (a changed stamp or publication) carry `reason: 'conflict'`. Stamp, read and refresh take
+  just before the live workbook moves, so a program that opened the log meanwhile stops the save with
+  `reason: 'busy'` and changes nothing. Other stops (a changed stamp or publication) carry `reason: 'conflict'`. Stamp, read and refresh take
   no lock, and closing the backend waits for a save in flight to release it.
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
