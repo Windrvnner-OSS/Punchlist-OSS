@@ -973,7 +973,8 @@ the first pass that follows finds nothing new and makes no model call. `--auto-r
 When the host starts, each ready deal that is not declined (`declinedAt`, `declineFirstIndex`) owes the follow-up at
 once, so a run the app was closed in the middle of is finished; the check follows only the documents that finished
 checks did not cover, and a lookup that is done is skipped. A declined run writes `declinedAt` when it starts or is
-joined, and a lookup or a check clears it. The lookup does not need a checklist. The follow-up settles, runs one
+joined, and a lookup or a check clears it. A later run that finds documents owes the follow-up again. The lookup
+does not need a checklist. The follow-up settles, runs one
 payment a deal at a time, runs again when more changed meanwhile, and keeps a failure without retrying it. The folder
 look is a poll (`timings.folderCheck`), so nothing waits on a file event.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.

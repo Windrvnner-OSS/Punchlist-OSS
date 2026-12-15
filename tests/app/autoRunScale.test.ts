@@ -1,7 +1,7 @@
 // @vitest-environment node
 // A large data room arriving in many batches costs one lookup and one first check, not one for each batch (#1739).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { editRecord, readRecord } from '../../src/app/autoRun';
+import { editRecord, readRecord, recordDecline } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
 import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
@@ -27,6 +27,8 @@ describe('a data room that arrives in batches', () => {
   it('waits for the room to go quiet, then looks up and checks once', async () => {
     const d = await owingDeal({ list: room, rows: checklist }, 'quiet');
     editRecord(d.store, d.dealId, (record) => ({ ...record, owed: false }));
+    // a host start pays a deal that is not declined (autoRunRestart.test.ts); this room is about the batches after it
+    recordDecline(d.store, d.dealId);
     const stop = watchAutoRun(d.store);
     const found: Freshen = async () => ok('running' as const);
     d.store.services.docs = { ...d.store.services.docs, freshen: found };

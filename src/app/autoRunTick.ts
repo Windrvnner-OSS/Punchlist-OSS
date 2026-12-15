@@ -12,7 +12,7 @@
 import { noted } from '../ports/errorNotes';
 import { failureText, type Failure } from '../domain/result';
 import {
-  clearDeclined, editRecord, onAutoRunOwed, owedDeals, readRecord, resumeLooks, settleOwed, type AutoRunWaiting,
+  clearDeclined, editRecord, onAutoRunOwed, owedDeals, readRecord, resumeOwes, settleOwed, type AutoRunWaiting,
 } from './autoRun';
 import { CheckNewDocuments } from './actions/checkNewDocuments';
 import { knownEmpty, startLookup } from './actions/lookUpKeyInformation';
@@ -32,8 +32,8 @@ export function watchAutoRun(store: Store): () => void {
   const start = (state: { boot: { stage: string } }) => {
     if (started || state.boot.stage !== 'ready') return;
     started = true;
-    // a payment that failed is tried again by a new host
-    resumeLooks(store);
+    // a payment that failed, and a run the last host was closed in, are tried again by a new host
+    resumeOwes(store);
     queueMicrotask(() => owedDeals(store).forEach((dealId) => { retryFailed(store, dealId); pay(dealId); }));
   };
   const off = store.subscribe(start);

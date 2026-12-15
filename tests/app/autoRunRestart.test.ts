@@ -1,69 +1,121 @@
 // @vitest-environment node
-// A folder look that started but never recorded its end (the host stopped between) still owes its follow-up (#1739).
+// What a host start owes: every ready deal that is not declined finishes its follow-up, so a run the app was closed in
+// the middle of is finished; an import switched off stays off (#1739).
 import { describe, expect, it, vi } from 'vitest';
-import { confirmQuiet, endLooking, markLooking, oweAfterRun, readRecord } from '../../src/app/autoRun';
+import { EditDeal } from '../../src/app/commands/deals';
+import { chooseAutoRun, editRecord, oweAfterFirstIndex, oweAfterRun, recordDecline } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
+import { freshen } from '../../src/app/folderWatch';
+import { ok } from '../../src/domain/result';
 import { owingDeal } from './autoRunKit';
 
-const nothingOwed = async () => owingDeal({}, 'now').then(async (d) => {
-  const { editRecord } = await import('../../src/app/autoRun');
+/** a ready deal whose record owes nothing, as one that was settled, never marked or lost its mark with the app */
+const settledDeal = async () => {
+  const d = await owingDeal({}, 'now');
   editRecord(d.store, d.dealId, (record) => ({ ...record, owed: false }));
   return d;
-});
+};
 
-describe('a look that was running when the host stopped', () => {
-  it('is paid once when the next host starts', async () => {
-    const d = await nothingOwed();
-    markLooking(d.store, d.dealId, false);
+const startAndWait = async (d: Awaited<ReturnType<typeof settledDeal>>, ms = 30) => {
+  const stop = watchAutoRun(d.store);
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  stop();
+};
+
+describe('a host start', () => {
+  it('finishes the follow-up of a ready deal that is not declined', async () => {
+    const d = await settledDeal();
     const stop = watchAutoRun(d.store);
     await vi.waitFor(() => expect(d.calls).toEqual(['lookup', 'pass']));
     stop();
     expect(d.record().owed).toBe(false);
-    expect(d.record().looking).toBeUndefined();
   });
 
-  it('pays nothing when its run was declined, and still shows it as declined', async () => {
-    const d = await nothingOwed();
-    markLooking(d.store, d.dealId, true);
-    const stop = watchAutoRun(d.store);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    stop();
+  it('pays nothing for a deal declined by a run that started and never recorded its end', async () => {
+    const d = await settledDeal();
+    recordDecline(d.store, d.dealId);
+    await startAndWait(d);
     expect(d.calls).toEqual([]);
-    expect(d.record()).toMatchObject({ owed: false, looking: 'declined', declinedAt: expect.any(String) });
-  });
-
-  it('keeps the decline until the recovered look ends, so what that look finds owes nothing', async () => {
-    const d = await nothingOwed();
-    markLooking(d.store, d.dealId, true);
-    const stop = watchAutoRun(d.store);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    stop();
-    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: false, declined: false });
-    confirmQuiet(d.store, d.dealId);
     expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
-    expect(d.record().looking).toBeUndefined();
   });
 
-  it('records the follow-up and the look end in one write, so no stop between them loses the owe', async () => {
-    const d = await nothingOwed();
-    markLooking(d.store, d.dealId, false);
-    const { local } = d.store.services;
-    const writes: string[] = [];
-    const write = local.write.bind(local);
-    local.write = ((...args: Parameters<typeof local.write>) => { writes.push('write'); return write(...args); }) as never;
-    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: false, declined: false });
-    expect(writes).toHaveLength(1);
-    expect(d.record()).toMatchObject({ owed: 'quiet' });
-    expect(d.record().looking).toBeUndefined();
+  it('pays nothing for a deal whose first index was switched off, before or after that index ends', async () => {
+    const d = await settledDeal();
+    chooseAutoRun(d.store, d.dealId, false);
+    editRecord(d.store, d.dealId, (record) => ({ ...record, declinedAt: undefined }));
+    await startAndWait(d);
+    expect(d.calls).toEqual([]);
+    oweAfterFirstIndex(d.store, d.dealId);
+    expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
   });
 
-  it('is forgotten once the look recorded its end, with or without documents', async () => {
-    const d = await nothingOwed();
-    markLooking(d.store, d.dealId, false);
-    oweAfterRun(d.store, d.dealId, { changed: false, byCommand: false, declined: false });
-    expect(readRecord(d.store, d.dealId).looking).toBeUndefined();
-    markLooking(d.store, d.dealId, false);
-    endLooking(d.store, d.dealId);
-    expect(readRecord(d.store, d.dealId).looking).toBeUndefined();
+  it('pays nothing for a closed deal', async () => {
+    const d = await settledDeal();
+    await d.store.dispatch(EditDeal, { dealId: d.dealId, group: 'closed' });
+    await startAndWait(d);
+    expect(d.calls).toEqual([]);
+    expect(d.record().owed).toBe(false);
+  });
+
+  it('leaves a quiet owe quiet, so the watch still waits for a quiet poll', async () => {
+    const d = await owingDeal({}, 'quiet');
+    await startAndWait(d);
+    expect(d.calls).toEqual([]);
+    expect(d.record().owed).toBe('quiet');
+  });
+});
+
+describe('a run that is declined', () => {
+  const stuckRoom = async (d: Awaited<ReturnType<typeof settledDeal>>) => {
+    d.store.services.docs = {
+      ...d.store.services.docs,
+      freshen: async () => ok('running' as const),
+      poll: () => new Promise(() => {}),
+    };
+  };
+
+  it('is declined as soon as it starts, so a host stop before its end keeps it off', async () => {
+    const d = await settledDeal();
+    await stuckRoom(d);
+    void freshen(d.store, d.dealId, { byCommand: true, declined: true });
+    await vi.waitFor(() => expect(d.record().declinedAt).toEqual(expect.any(String)));
+    expect(d.record().owed).toBe(false);
+  });
+
+  it('is declined when a declined command joins a run that was already going', async () => {
+    const d = await settledDeal();
+    await stuckRoom(d);
+    void freshen(d.store, d.dealId);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(d.record().declinedAt).toBeUndefined();
+    void freshen(d.store, d.dealId, { byCommand: true, declined: true });
+    expect(d.record().declinedAt).toEqual(expect.any(String));
+    await startAndWait(d);
+    expect(d.calls).toEqual([]);
+  });
+
+  it('writes nothing when a declined command joins a look that has not started a run', async () => {
+    const d = await settledDeal();
+    d.store.services.docs = { ...d.store.services.docs, freshen: async () => ok('same' as const) };
+    const first = freshen(d.store, d.dealId);
+    void freshen(d.store, d.dealId, { byCommand: true, declined: true });
+    await first;
+    expect(d.record().declinedAt).toBeUndefined();
+  });
+
+  it('leaves seq alone, so a payment running now settles without paying again', async () => {
+    const d = await settledDeal();
+    const before = d.record().seq;
+    recordDecline(d.store, d.dealId);
+    expect(d.record().seq).toBe(before);
+  });
+
+  it('owes nothing when its end finds documents, and a later undeclined end owes again', async () => {
+    const d = await settledDeal();
+    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: true, declined: true });
+    expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
+    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: true, declined: false });
+    expect(d.record()).toMatchObject({ owed: 'now' });
+    expect(d.record().declinedAt).toBeUndefined();
   });
 });

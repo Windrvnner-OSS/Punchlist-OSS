@@ -12,7 +12,7 @@ import type { Store } from './store';
 import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
-import { confirmQuiet, declineLooking, markLooking, oweAfterRun, payOwed } from './autoRun';
+import { confirmQuiet, oweAfterRun, payOwed, recordDecline } from './autoRun';
 import { control } from '../control';
 import { handledFiles, type Folder } from '../domain/model';
 import { ok, type Failure } from '../domain/result';
@@ -41,7 +41,7 @@ type FolderLookOutcome = Outcome | { ended: 'stopped' | 'gaveUp'; failed: Failur
  * asked for no follow-up. A look a check made owes like any other: a first pass after a check finds nothing new.
  */
 export type LookFor = { byCommand?: boolean; declined?: boolean };
-interface Look { listed: Promise<void>; done: Promise<FolderLookOutcome>; for: LookFor }
+interface Look { listed: Promise<void>; done: Promise<FolderLookOutcome>; for: LookFor; startedRun?: boolean }
 const looks = storeMap<Look>();
 
 /** A caller that joins a look adds what it is for: a command's decline stays for the whole look. */
@@ -72,7 +72,8 @@ function begin(store: Store, dealId: string, whom: LookFor): Look {
   const had = map.get(dealId);
   if (had) {
     joinLook(had, whom);
-    if (whom.byCommand && whom.declined) declineLooking(store, dealId);
+    // before the run starts the look's own decline is recorded at its start; after, the join records it
+    if (whom.byCommand && whom.declined && had.startedRun) recordDecline(store, dealId);
     return had;
   }
   let onListed = () => {};
@@ -141,9 +142,11 @@ async function followRun(
   }
 }
 
-/** A run this look started is marked, so a host that stops before its end is recorded still owes it (#1739). */
+/** A declined run is on the record from its start, so a host stopped before its end keeps it off (#1739). */
 function markRunStart(store: Store, dealId: string, whom: Look, startedRun: boolean) {
-  if (startedRun) markLooking(store, dealId, !!whom.for.declined);
+  if (!startedRun) return;
+  whom.startedRun = true;
+  if (whom.for.declined) recordDecline(store, dealId);
 }
 
 /** the data room stopped answering: with its own words when it gave any */

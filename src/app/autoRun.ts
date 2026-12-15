@@ -19,8 +19,6 @@ export type AutoRunRecord = {
   declinedAt?: string;
   /** The first index was started with `--auto-run=false` (true) or without (false); cleared once its end is saved */
   declineFirstIndex?: boolean;
-  /** A look's run has no recorded end: `owe` pays at the next host start, `declined` does not */
-  looking?: 'owe' | 'declined';
   /** The last payment failed with this exact text; it is paid again by a host start or a run that finds documents */
   lastError?: string;
   /** The failure is the service being away (unreachable, signed out): each folder-watch round pays it again */
@@ -79,58 +77,38 @@ const nudge = (store: AutoRunHost, dealId: string) => nudges.get(store)?.(dealId
 /** Ask for the deal's payment: a no-op for a deal that owes nothing payable. */
 export const payOwed = nudge;
 
-/** A folder look started a run: if the host stops before the end is recorded, the next host start decides from this. */
-export function markLooking(store: AutoRunHost, dealId: string, declined: boolean): void {
-  // a run that recovers an unfinished declined one stays declined
-  editRecord(store, dealId, (record) => ({
-    ...record, looking: declined || record.looking === 'declined' ? 'declined' : 'owe',
-  }), true);
+/**
+ * A run that was declined with `--auto-run=false` is written when it starts (and when a declined command joins it), so
+ * a host that stops before its end is recorded still finds the decline. It owes nothing, so it leaves `seq` alone: a
+ * payment running now settles without paying again.
+ */
+export function recordDecline(store: AutoRunHost, dealId: string): void {
+  editRecord(store, dealId, (record) => ({ ...record, declinedAt: store.services.clock.now() }), true);
 }
 
-/** A command that joined a started run asked for no follow-up: what a host start decides from follows it. */
-export function declineLooking(store: AutoRunHost, dealId: string): void {
-  if (readRecord(store, dealId).looking !== 'owe') return;
-  editRecord(store, dealId, (record) => ({ ...record, looking: 'declined' }), true);
-}
-
-/** The look's end is recorded (or covered by a check): nothing is left for a host start to decide. */
-export function endLooking(store: AutoRunHost, dealId: string): void {
-  if (readRecord(store, dealId).looking === undefined) return;
-  editRecord(store, dealId, (record) => ({ ...record, looking: undefined }), true);
-}
-
-/** At a host start: a look that never recorded its end owes, unless it was declined. */
-export function resumeLooks(store: AutoRunHost): void {
-  for (const dealId of Object.keys(store.get().deals)) {
-    const { looking } = readRecord(store, dealId);
-    if (looking === undefined) continue;
-    // a declined look keeps its mark: the look that recovers it consumes it, so what that look finds owes nothing
-    editRecord(store, dealId, (record) => (looking === 'declined'
-      ? { ...record, declinedAt: store.services.clock.now() }
-      : { ...record, looking: undefined, owed: 'now', declinedAt: undefined, ...noError }));
+/**
+ * At a host start every ready deal that is not declined owes the follow-up, so a run the app was closed in the middle
+ * of is finished (#1739). A quiet owe stays quiet; a lookup that is done and the documents a check covered cost
+ * nothing to pay again. A declined run, and a first index switched off, stay off.
+ */
+export function resumeOwes(store: AutoRunHost): void {
+  for (const [dealId, deal] of Object.entries(store.get().deals)) {
+    if (deal.stage !== 'ready' || deal.group === 'closed') continue;
+    const record = readRecord(store, dealId);
+    if (record.declinedAt !== undefined || record.declineFirstIndex || record.owed !== false) continue;
+    editRecord(store, dealId, (before) => ({ ...before, owed: 'now', ...noError }));
   }
 }
 
 /** The decision after one folder look ended: owe a follow-up when it found documents and nobody declined it. */
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
-  // a look whose end was never recorded owes even when the counts came out the same (a replaced document)
-  const { looking } = readRecord(store, dealId);
-  if (!run.changed && looking !== 'owe') {
-    endLooking(store, dealId);
-    return;
-  }
-  // the mark is cleared in the same write that records the follow-up: a stop between two writes would lose the owe
-  // the decline of the unfinished look this one recovers still stands
-  if (run.declined || looking === 'declined') {
-    // a decline owes nothing, so it leaves `seq` alone: a payment running now settles without paying again
-    editRecord(store, dealId, (record) => ({
-      ...record, looking: undefined, declinedAt: store.services.clock.now(),
-    }), true);
+  if (!run.changed) return;
+  if (run.declined) {
+    recordDecline(store, dealId);
     return;
   }
   editRecord(store, dealId, (record) => ({
-    ...record, looking: undefined, owed: run.byCommand || record.owed === 'now' ? 'now' : 'quiet',
-    declinedAt: undefined, ...noError,
+    ...record, owed: run.byCommand || record.owed === 'now' ? 'now' : 'quiet', declinedAt: undefined, ...noError,
   }));
   nudge(store, dealId);
 }

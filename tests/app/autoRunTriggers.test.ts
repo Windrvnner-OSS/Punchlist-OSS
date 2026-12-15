@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { whenIndexed } from './indexingTestCompletion';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { editRecord, markLooking, readRecord } from '../../src/app/autoRun';
+import { editRecord, readRecord } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
 import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { ok } from '../../src/domain/result';
@@ -40,50 +40,6 @@ async function fallBehind(made: Awaited<ReturnType<typeof readyDeal>>) {
   await made.store.dispatch(RecordIndexingProgress, { dealId: made.dealId, folders: behind, log: [], done: true },
     { quiet: true });
 }
-
-describe('a run that has not recorded its end', () => {
-  it('is marked while it runs, so a host that stops now still owes it', async () => {
-    const made = await readyDeal(running);
-    const { store, dealId } = made;
-    store.services.docs = { ...store.services.docs, poll: () => new Promise(() => {}) };
-    void freshen(store, dealId, { byCommand: true });
-    await vi.waitFor(() => expect(readRecord(store, dealId).looking).toBe('owe'));
-  });
-
-  it('a declined command that joins the started run turns the mark into a decline', async () => {
-    const made = await readyDeal(running);
-    const { store, dealId } = made;
-    store.services.docs = { ...store.services.docs, poll: () => new Promise(() => {}) };
-    void freshen(store, dealId);
-    await vi.waitFor(() => expect(readRecord(store, dealId).looking).toBe('owe'));
-    void freshen(store, dealId, { byCommand: true, declined: true });
-    expect(readRecord(store, dealId).looking).toBe('declined');
-  });
-
-  it('a recovery look that finds the same counts still owes what the unfinished look found', async () => {
-    const made = await readyDeal(running);
-    const { store, dealId } = made;
-    markLooking(store, dealId, false);
-    store.services.docs = { ...store.services.docs, freshen: same };
-    await freshen(store, dealId);
-    expect(readRecord(store, dealId).owed).toBe('now');
-  });
-
-  it('a recovery look keeps the decline of the unfinished look it recovers', async () => {
-    const made = await readyDeal(running);
-    const { store, dealId } = made;
-    markLooking(store, dealId, true);
-    await freshen(store, dealId);
-    expect(readRecord(store, dealId).owed).toBe(false);
-    expect(readRecord(store, dealId).declinedAt).toEqual(expect.any(String));
-  });
-
-  it('is cleared when the run ends', async () => {
-    const made = await readyDeal(running);
-    await freshen(made.store, made.dealId, { byCommand: true });
-    expect(readRecord(made.store, made.dealId).looking).toBeUndefined();
-  });
-});
 
 describe('what a folder look owes', () => {
   it('a look a command made owes at once; the watch owes once it is quiet', async () => {
