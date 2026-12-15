@@ -107,10 +107,13 @@ export function ownLock(identity: LockIdentity | undefined, lockPath: string, by
   return wanted.every(([index, value]) => !!value && fields[index] === value);
 }
 
+/** #2451: Whether the owner file "~$<workbook>" is one of ours: its workbook is XLSX or ODS (a link's name is moot). */
+const hasOfficeOwnerFile = (ownerName: string) =>
+  OFFICE_STYLE_EXTENSIONS.includes(path.extname(ownerName).toLowerCase());
+
 /** Whether the owner file "~$<file>" names `user`; only XLSX and ODS get one of ours. */
 function ownOfficeOwner(user: string, lockPath: string, bytes: Buffer): boolean {
-  const workbook = path.basename(lockPath).slice('~$'.length);
-  if (!OFFICE_STYLE_EXTENSIONS.includes(path.extname(workbook).toLowerCase())) return false;
+  if (!hasOfficeOwnerFile(path.basename(lockPath))) return false;
   const name = officeOwnerName(bytes);
   return !!name && name === officeOwnerName(excelOwnerBytes(user));
 }
@@ -249,7 +252,7 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): HeldLo
     [nativeLockPath(folder, file), nativeOwnerBytes({ user: o.user, host: o.host, at, profileUrl: o.profile })],
   ];
   const officePath = officeOwnerPath(folder, file);
-  const officeStyle = OFFICE_STYLE_EXTENSIONS.includes(path.extname(file).toLowerCase());
+  const officeStyle = hasOfficeOwnerFile(path.basename(officePath));
   if (officeStyle) wanted.push([officePath, excelOwnerBytes(o.user)]);
   for (const [lockPath, bytes] of wanted) mustReadAsOurs(o, lockPath, bytes);
   const taken: HeldLockFile[] = [];
