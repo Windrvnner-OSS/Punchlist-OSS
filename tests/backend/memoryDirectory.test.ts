@@ -60,6 +60,25 @@ describe('withMemoryDirectory', () => {
     expect(notes.join('\n')).toContain('Details');
   });
 
+  it('keeps a hidden case twin when the run creates a file under its exact name', async () => {
+    const twins = [{ topic: 'Facility', text: 'shown' }, { topic: 'facility', text: 'original hidden text' }];
+    const { changes, notes } = await withMemoryDirectory(twins, async (tool) => {
+      await tool.delete({ command: 'delete', path: '/memories/Facility' });
+      await tool.create({ command: 'create', path: '/memories/facility', file_text: 'replacement' });
+    });
+    expect(changes).toEqual([{ topic: 'Facility', text: null }]);
+    expect(notes).toContain('Memory entry "facility" was not kept: its topic was not shown to the model.');
+  });
+
+  it('keeps a topic when the model renames it onto the name of a topic it was not shown', async () => {
+    const twins = [{ topic: 'Loan', text: 'loan terms' }, { topic: 'loan', text: 'hidden twin' }];
+    const { changes, notes } = await withMemoryDirectory(twins, async (tool) => {
+      await tool.rename({ command: 'rename', old_path: '/memories/Loan', new_path: '/memories/loan' });
+    });
+    expect(changes).toEqual([]);
+    expect(notes.join('\n')).toContain('Loan');
+  });
+
   it('removes the directory afterwards, also when the run fails', async () => {
     let directory = '';
     await withMemoryDirectory(topics, async (_tool, base) => {

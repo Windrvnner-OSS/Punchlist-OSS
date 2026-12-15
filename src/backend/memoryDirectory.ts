@@ -24,14 +24,16 @@ function unfilable(topic: string, filed: Set<string>): string | undefined {
 }
 
 /** Write each topic that can be a file into `root`; the others are named in the returned notes. */
-function writeTopics(root: string, topics: Topics): { filed: Map<string, string>; notes: string[] } {
+function writeTopics(root: string, topics: Topics) {
   const filed = new Map<string, string>();
   const lowered = new Set<string>();
+  const hidden = new Set<string>();
   const notes: string[] = [];
   for (const { topic, text } of topics) {
     if (topic === PARTIES_TOPIC) continue;
     const problem = unfilable(topic, lowered);
     if (problem) {
+      hidden.add(topic);
       notes.push(`Memory topic "${topic}" was not shown to the model and is unchanged: ${problem}.`);
       continue;
     }
@@ -39,22 +41,28 @@ function writeTopics(root: string, topics: Topics): { filed: Map<string, string>
     fs.writeFileSync(path.join(root, topic), text, 'utf8');
     filed.set(topic, text);
   }
-  return { filed, notes };
+  return { filed, hidden, notes };
 }
 
 /** The topics now in `root`, and a note for every entry that cannot be read back as a topic. */
-function readTopics(root: string): { now: Map<string, string>; notes: string[] } {
+function readTopics(root: string, hidden: Set<string>) {
   const now = new Map<string, string>();
   const notes: string[] = [];
+  const collided = new Map<string, string>();
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (entry.name.startsWith(SDK_TEMPORARY)) continue;
+    if (hidden.has(entry.name)) {
+      collided.set(entry.name, fs.readFileSync(path.join(root, entry.name), 'utf8'));
+      notes.push(`Memory entry "${entry.name}" was not kept: its topic was not shown to the model.`);
+      continue;
+    }
     if (entry.isFile() && !entry.name.startsWith('.') && entry.name !== PARTIES_TOPIC) {
       now.set(entry.name, fs.readFileSync(path.join(root, entry.name), 'utf8'));
       continue;
     }
     notes.push(`Memory entry "${entry.name}" was not kept: a topic is one plain file directly under /memories.`);
   }
-  return { now, notes };
+  return { now, notes, collided };
 }
 
 /** What differs between the topics the run started with and the topics it left. */
@@ -63,6 +71,20 @@ function changesBetween(before: Map<string, string>, now: Map<string, string>): 
   for (const [topic, text] of now) if (before.get(topic) !== text) changes.push({ topic, text });
   for (const topic of before.keys()) if (!now.has(topic)) changes.push({ topic, text: null });
   return changes;
+}
+
+/**
+ * A file now sits under the name of a topic the model was not shown. If a deleted topic's text is the text of such a
+ * file, the model renamed it onto that name and the text would be lost, so that deletion is not applied (#1739).
+ */
+function keepRenamedTopics(
+  changes: MemoryChange[], collided: Map<string, string>, before: Map<string, string>,
+): { changes: MemoryChange[]; notes: string[] } {
+  const moved = new Set(collided.values());
+  const renamed = (change: MemoryChange) => change.text === null && moved.has(before.get(change.topic) ?? '');
+  const notes = changes.filter(renamed).map(({ topic }) =>
+    `Memory topic "${topic}" was kept: it was renamed onto the name of a topic the model was not shown.`);
+  return { changes: changes.filter((change) => !renamed(change)), notes };
 }
 
 /**
@@ -79,8 +101,9 @@ export async function withMemoryDirectory<T>(
     const root = path.join(directory, 'memories');
     const start = writeTopics(root, topics);
     const result = await run(tool, directory);
-    const end = readTopics(root);
-    return { result, changes: changesBetween(start.filed, end.now), notes: [...start.notes, ...end.notes] };
+    const end = readTopics(root, start.hidden);
+    const kept = keepRenamedTopics(changesBetween(start.filed, end.now), end.collided, start.filed);
+    return { result, changes: kept.changes, notes: [...start.notes, ...end.notes, ...kept.notes] };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
