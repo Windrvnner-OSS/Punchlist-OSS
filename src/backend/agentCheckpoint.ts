@@ -40,11 +40,9 @@ export function modelSummary(
   };
 }
 
-export async function summarizePart(
-  text: string, limit: number, summarize: Summarize, overhead = systemTokens(),
-): Promise<string> {
+async function summarizePart(text: string, limit: number, summarize: Summarize): Promise<string> {
   const prompt = asData(text);
-  if (estimateTokens(prompt) + overhead <= limit) {
+  if (estimateTokens(prompt) + systemTokens() <= limit) {
     try {
       return await summarize(prompt);
     } catch (error) {
@@ -52,12 +50,10 @@ export async function summarizePart(
       noted(error, 'splitting a summary request');
     }
   }
-  // never inside a surrogate pair: a half of one is not a character the model could read
-  const half = Math.floor(text.length / 2);
-  const middle = half > 0 && text.charCodeAt(half) >= 0xdc00 && text.charCodeAt(half) <= 0xdfff ? half - 1 : half;
+  const middle = Math.floor(text.length / 2);
   if (!middle) throw new Error('The summary request cannot fit within the input limit.');
-  const left = await summarizePart(text.slice(0, middle), limit, summarize, overhead);
-  const right = await summarizePart(text.slice(middle), limit, summarize, overhead);
+  const left = await summarizePart(text.slice(0, middle), limit, summarize);
+  const right = await summarizePart(text.slice(middle), limit, summarize);
   return `${left}\n${right}`;
 }
 

@@ -1093,13 +1093,13 @@ describe('a kept conversation', () => {
       });
     });
 
-    it('summarizes again, folding the summary in, when the share kept as written is itself too large', async () => {
+    it('sends the summary after the person’s recent messages when their wide messages fill the budget', async () => {
       const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
       const clause = 'Clause detail about the facility. '.repeat(60);
       const wide = said(Array.from({ length: 1000 }, (_, i) => `${clause}${i}?`));
       const history = wide.map((m, i) => ({ ...m, id: `w${i}` }));
       const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'w-now' })));
-      expect(s.calls.filter(isSummary).length).toBeGreaterThan(1);
+      expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
       expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
       expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\./);
     });

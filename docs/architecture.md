@@ -252,11 +252,13 @@ block with no summary is ignored and those messages stay.
 Other services are sent the text in the prompt, shortened first when the chat does not fit
 `limits.compactAt` with the question and instructions, as Codex compacts (`codex-rs/core/src/compact.rs`): the fast
 model summarizes the whole chat, the earlier summary among it, and what is sent is the person's own most recent
-messages as written, up to `limits.chatKeepTokens`, followed by the summary (`chatSummary.ts`,
+messages as written, up to `limits.chatKeepTokens` (the message that does not fit is cut in the middle to what is
+left), followed by the summary (`chatSummary.ts`,
 `KeptConversation.planEarlier`). A server route is shortened the same way when the chat passes
 `limits.compactShare` of the input limit, or when the request would not otherwise fit the input. The summary is
 saved on the answer as a checkpoint (`summary`: text and the id of the question it was made for), as Open WebUI
-keeps its own, and the next question applies it. A request that is still too large after that is refused.
+keeps its own, and the next question applies it. A summary request the service refuses as too long is asked again
+without its oldest message. A request that is still too large after that is refused.
 A Claude request holds at most 1,999 earlier messages, the Bedrock request limit less the new question.
 Earlier assistant replies are fenced because they can repeat source text. The search tool's `chat` target is always
 offered and searches the whole saved chat.

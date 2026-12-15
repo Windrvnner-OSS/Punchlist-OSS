@@ -6,12 +6,13 @@
  * answer as a checkpoint, as Open WebUI keeps its own (backend/open_webui/utils/context_compaction.py). The full chat
  * stays saved; only what the model is sent is shorter.
  */
-import { chained } from '../domain/errors';
+import { chained, isKind } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { control } from '../control';
 import { estimateTokens } from './agentBudget';
-import { modelSummary, summarizePart } from './agentCheckpoint';
+import { modelSummary } from './agentCheckpoint';
 import type { AgentKit } from './agentKit';
-import { withDataRule } from './documentData';
+import { asData } from './documentData';
 import { answerHistory } from './fencedPrompts';
 import { promptIdsIn } from './recordIds';
 import type { ChatSummary } from '../ports';
@@ -26,7 +27,6 @@ const SYSTEM = 'You are checkpointing a conversation between a person and an ass
   + 'needed to continue. Be concise and structured. Use only identifiers in the supplied text. '
   + 'Return a JSON object with a nonempty summary string.';
 
-const systemTokens = () => estimateTokens(withDataRule({ prompt: '', system: SYSTEM }).system);
 
 /** where in the chat a kept summary's checkpoint is; -1 where it has none, or its message is no longer there */
 export function checkpointAt(earlier: Earlier, summary: ChatSummary | undefined): number {
@@ -36,19 +36,30 @@ export function checkpointAt(earlier: Earlier, summary: ChatSummary | undefined)
 /** the summary as the chat carries it: the model's earlier-reply role, so a service fences it as data */
 const summaryMessage = (text: string): Earlier[number] => ({ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` });
 
+/** `text` cut in the middle to about `tokens`, head and tail halves around a marker, never inside a character */
+function truncatedMiddle(text: string, tokens: number): string {
+  const keep = tokens * control.limits.charsPerToken;
+  const characters = [...text];
+  const head = Math.floor(keep / 2);
+  const tail = keep - head;
+  const removed = Math.ceil((characters.length - keep) / control.limits.charsPerToken);
+  const middle = `…${removed} tokens truncated…`;
+  return `${characters.slice(0, head).join('')}${middle}${characters.slice(characters.length - tail).join('')}`;
+}
+
 /**
- * The person's most recent messages that fit `maxTokens`, as written and in order, and none of the replies. Codex
- * keeps these with its summary (`build_compacted_history` in codex-rs/core/src/compact.rs): newest first until the
- * budget is spent. A message that does not fit ends the walk; the summary covers it and the saved chat keeps it.
+ * The person's most recent messages that fit `maxTokens`, as written and in order, and none of the replies, as Codex
+ * keeps them with its summary (`build_compacted_history_with_limit` in codex-rs/core/src/compact.rs): newest first
+ * until the budget is spent, and the message that does not fit is cut in the middle to what is left, ending the walk.
  */
 export function keptUserMessages(earlier: Earlier, maxTokens: number): Earlier {
   const kept: Earlier = [];
   let left = maxTokens;
   for (const message of [...earlier].reverse()) {
     if (message.role !== 'me') continue;
+    if (left <= 0) break;
     const tokens = estimateTokens(message.text);
-    if (tokens > left) break;
-    kept.push(message);
+    kept.push(tokens <= left ? message : { ...message, text: truncatedMiddle(message.text, left) });
     left -= tokens;
   }
   return kept.reverse();
@@ -70,14 +81,23 @@ export function withCheckpoint(earlier: Earlier, summary: ChatSummary | undefine
   return [...summarized(earlier.slice(0, at), summary.text), ...earlier.slice(at)];
 }
 
-/** the fast model's summary of `older`; a summary it does not give fails the turn, with the model named */
-export async function summarizeOlder(
-  kit: Pick<AgentKit, 'models' | 'inputLimit' | 'askJson'>, older: Earlier,
-): Promise<string> {
+/**
+ * The fast model's summary of `older`. A request the service refuses as too long is asked again without its oldest
+ * message, as Codex does (`history.remove_first_item` in codex-rs/core/src/compact.rs); one left with a single message
+ * fails. A summary it does not give fails the turn, with the model named.
+ */
+export async function summarizeOlder(kit: Pick<AgentKit, 'models' | 'askJson'>, older: Earlier): Promise<string> {
   const { fast } = await kit.models();
-  const text = answerHistory(older);
-  const summarize = modelSummary(kit, fast, new Set(promptIdsIn(text)), undefined, SYSTEM, 'chat summary');
-  const limit = kit.inputLimit?.(fast) ?? control.limits.inputTokens;
-  return summarizePart(text, limit, summarize, systemTokens())
-    .catch((error: unknown) => { throw chained(`Cannot summarize the earlier conversation with ${fast}`, error); });
+  for (let items = older; ; items = items.slice(1)) {
+    const text = answerHistory(items);
+    const summarize = modelSummary(kit, fast, new Set(promptIdsIn(text)), undefined, SYSTEM, 'chat summary');
+    try {
+      return await summarize(asData(text));
+    } catch (error) {
+      if (!isKind(error, 'toolong') || items.length <= 1) {
+        throw chained(`Cannot summarize the earlier conversation with ${fast}`, error);
+      }
+      noted(error, 'asking for a summary again without the oldest message');
+    }
+  }
 }

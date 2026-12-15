@@ -26,11 +26,22 @@ describe('keptUserMessages', () => {
     expect(estimateTokens(kept.map((message) => message.text).join(''))).toBeLessThanOrEqual(100);
   });
 
-  it('stops at a message that does not fit, rather than skipping it for an older one', () => {
+  it('cuts the middle out of the message that does not fit and stops there, as Codex does', () => {
+    const big = `${'a'.repeat(3_000)}${'b'.repeat(3_000)}`;
     const earlier: Earlier = [
-      { role: 'me', text: 'old?' }, { role: 'me', text: 'x'.repeat(4_000) }, { role: 'me', text: 'new?' },
+      { role: 'me', text: 'old?' }, { role: 'me', text: big }, { role: 'me', text: 'new?' },
     ];
-    expect(keptUserMessages(earlier, 100)).toEqual([{ role: 'me', text: 'new?' }]);
+    const kept = keptUserMessages(earlier, 100);
+    expect(kept).toHaveLength(2);
+    expect(kept[1]).toEqual({ role: 'me', text: 'new?' });
+    expect(kept[0].text).toMatch(/^a+…\d+ tokens truncated…b+$/);
+    expect(kept[0].text.length).toBeLessThan(big.length);
+  });
+
+  it('never cuts a character in two when it truncates', () => {
+    const big = '😀'.repeat(3_000);
+    const [kept] = keptUserMessages([{ role: 'me', text: big }], 100);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(kept.text)).toBe(false);
   });
 });
 
@@ -70,11 +81,23 @@ describe('summarizeOlder', () => {
     expect(asked[0].prompt).toMatch(/You:\nBEGIN DOCUMENT TEXT \S+\nAnswer 1\./);
   });
 
-  it('splits a chat too long for one summary request instead of sending it whole or dropping any of it', async () => {
-    const { fake, asked } = kit((prompt) => ({ summary: `S${prompt.length}` }), 400);
-    const summary = await summarizeOlder(fake, chat(200));
-    expect(asked.length).toBeGreaterThan(1);
-    expect(summary.split('\n').length).toBe(asked.length);
+  it('drops the oldest message and asks again when the request is too long, as Codex does', async () => {
+    const tooLong = Object.assign(new Error('too long'), { code: 'toolong' });
+    const prompts: string[] = [];
+    const fake = {
+      models: async () => ({ fast: 'fast-model' }),
+      inputLimit: () => 1_000_000,
+      askJson: async (ask: { prompt: string }) => {
+        prompts.push(ask.prompt);
+        if (prompts.length < 3) throw tooLong;
+        return { summary: 'S' };
+      },
+    } as unknown as Pick<AgentKit, 'models' | 'inputLimit' | 'askJson'>;
+    expect(await summarizeOlder(fake, chat(3))).toBe('S');
+    expect(prompts[0]).toContain('Question 1?');
+    expect(prompts[2]).not.toContain('Question 1?');
+    expect(prompts[2]).not.toContain('Answer 1.');
+    expect(prompts[2]).toContain('Question 2?');
   });
 
   it('fails with the model’s name when it gives no summary: older messages are never silently left out', async () => {
