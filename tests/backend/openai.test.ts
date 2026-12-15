@@ -12,6 +12,7 @@ import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
 import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
 import { planServer, type Plan } from './chatgptStandIn';
+import { expectOk } from '../expectOk';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
@@ -389,7 +390,7 @@ describe('the OpenAI-compatible connector', () => {
   it('the chat agent on the ChatGPT route calls tools natively and answers each call with its result', async () => {
     const api = planServer([], undefined, planAgent('never'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const turns = api.sent.filter((x) => x.path === '/v1/responses');
     expect(turns.length).toBeGreaterThan(1);
     expect(turns.every((x) => !!x.body.tools)).toBe(true);
@@ -401,7 +402,7 @@ describe('the OpenAI-compatible connector', () => {
   it('the chat agent on the ChatGPT route calls tools in the reply text when native calls are refused', async () => {
     const api = planServer([], undefined, planAgent('tools'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const turns = api.sent.filter((x) => x.path === '/v1/responses');
     expect(turns[0].body.tools).toBeDefined();
     expect(turns.slice(1).some((x) => x.body.tools)).toBe(false);
@@ -411,7 +412,7 @@ describe('the OpenAI-compatible connector', () => {
   it('the chat agent on the ChatGPT route steps down to reply text when results are refused when results are refused', async () => {
     const api = planServer([], undefined, planAgent('results'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const turns = api.sent.filter((x) => x.path === '/v1/responses');
     const sentResults = (x: (typeof turns)[number]) => JSON.stringify(x.body.input).includes(SEARCH_RESULT);
     expect(turns.some((x) => x.body.tools && sentResults(x))).toBe(true);
