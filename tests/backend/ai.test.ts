@@ -1099,9 +1099,17 @@ describe('a kept conversation', () => {
       const wide = said(Array.from({ length: 1000 }, (_, i) => `${clause}${i}?`));
       const history = wide.map((m, i) => ({ ...m, id: `w${i}` }));
       const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'w-now' })));
-      expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
+      expect(s.calls.filter(isSummary)).toHaveLength(1);
       expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
       expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\./);
+    });
+
+    it('summarizes once for one request, even when the person’s messages kept with it still do not fit', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 4_000 });
+      const clause = 'Clause detail about the facility. '.repeat(60);
+      const history = said(Array.from({ length: 200 }, (_, i) => `${clause}${i}?`));
+      val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
+      expect(s.calls.filter(isSummary)).toHaveLength(1);
     });
 
     it('keeps a checkpoint on the question when the whole earlier chat was summarized', async () => {

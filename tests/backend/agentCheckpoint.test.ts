@@ -238,4 +238,3 @@ describe.each([
     expect(conversation.checkpoint()?.text).toContain('Earlier chat.');
   });
 });
-
