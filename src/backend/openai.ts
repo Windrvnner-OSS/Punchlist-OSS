@@ -90,9 +90,12 @@ interface OpenAiOptions {
 const OPENAI_STRUCTURED_MODELS =
   /^(?!o1-mini|[^ ]*realtime)(?:gpt-4o(?!-2024-05-13)|chatgpt-4o|gpt-4\.1|gpt-[5-9]|o\d)/;
 
+/** OpenAI's API host and its data-residency hosts, such as eu.api.openai.com (OpenAI's data residency guide) */
+const OPENAI_HOST = /^(?:[a-z]{2}\.)?api\.openai\.com$/;
+
 /** whether the server is OpenAI's own API (an API key on api.openai.com), not a compatible server or gateway */
 function isOpenAiApi(o: OpenAiOptions): boolean {
-  return o.route === undefined && new URL(o.base).hostname === 'api.openai.com';
+  return o.route === undefined && OPENAI_HOST.test(new URL(o.base).hostname);
 }
 
 /** whether the reply schema goes to this server and model: Azure, the ChatGPT account, or OpenAI's rule models */

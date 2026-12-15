@@ -628,6 +628,21 @@ describe('OpenAI structured replies', () => {
     },
   );
 
+  it.each(['https://eu.api.openai.com/v1', 'https://us.api.openai.com/v1'])(
+    'sends text.format on the OpenAI data-residency host %s', async (base) => {
+      const api = fakeServer({ replies: [{ text: reply }] });
+      await svc(api, direct('gpt-4.1', { base })).complete({ model: 'fast', prompt: 'q', schema });
+      expect(api.sent[0].body.text).toEqual({ format });
+    },
+  );
+
+  it('sends no format to a host that only ends in api.openai.com', async () => {
+    const api = fakeServer({ replies: [{ text: reply }] });
+    await svc(api, direct('gpt-4.1', { base: 'https://api.openai.com.example/v1' }))
+      .complete({ model: 'fast', prompt: 'q', schema });
+    expect(api.sent[0].body).not.toHaveProperty('text');
+  });
+
   it.each(['gpt-4o-2024-05-13', 'gpt-4-turbo', 'gpt-3.5-turbo', 'my-model', 'o1-mini', 'gpt-4o-realtime-preview'])(
     'sends no format on the OpenAI API for %s, which the rule does not name', async (model) => {
       const api = fakeServer({ replies: [{ text: reply }] });
