@@ -388,6 +388,10 @@ The gateway uses the OpenAI-compatible connector.
 
   If polling a newly uploaded file fails, the app tries to delete that upload before it reports the failure.
 
+  Spreadsheets go to North as the original file. North's supported-files page lists XLS, XLSX, XLSM, XLTX, XLTM, ODS
+  and CSV, not XLSB, so an .xlsb is converted to .xlsx with LibreOffice before upload. North's page also says questions
+  about spreadsheet files need the data interpreter enabled on the instance; the app cannot change that.
+
   File names sent to North keep every Latin-alphabet character. North's My files page says file name encoding is
   supported only for Latin-alphabet names, so only letters of other alphabets become an underscore. The app keeps
   the original name.
