@@ -390,7 +390,9 @@ The gateway uses the OpenAI-compatible connector.
 
   Spreadsheets go to North as the original file. North's supported-files page lists XLS, XLSX, XLSM, XLTX, XLTM, ODS
   and CSV, not XLSB, so an .xlsb is converted to .xlsx with LibreOffice before upload. North's page also says questions
-  about spreadsheet files need the data interpreter enabled on the instance; the app cannot change that.
+  about spreadsheet files need North's data interpreter (its successor is the code sandbox) enabled, and North's Chat
+  reference says a call that lists `tools` does not use the agent's tools. So with native tool calls the tool must be
+  named in `north.hostedTools` (`npm run ai:check -- north` lists the registry names); North's reference gives no name.
 
   File names sent to North keep every Latin-alphabet character. North's My files page says file name encoding is
   supported only for Latin-alphabet names, so only letters of other alphabets become an underscore. The app keeps
