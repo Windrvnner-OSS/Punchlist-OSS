@@ -177,7 +177,7 @@ describe('a new chat conversation on Bedrock', () => {
 
 describe('a compaction block in a reply', () => {
   it('is kept as returned and sent back unmodified, and the held tokens are the last iteration’s', async () => {
-    const sent: { messages: { content: unknown }[]; context_management?: unknown }[] = [];
+    const sent: { messages: { role?: string; content: unknown }[]; context_management?: unknown }[] = [];
     const betas: (string | null)[] = [];
     const replies = [
       {
@@ -214,6 +214,8 @@ describe('a compaction block in a reply', () => {
     // the API refuses a request holding a compaction block unless it carries the edit and the beta (a 400)
     expect(sent[1].context_management).toEqual(sent[0].context_management);
     expect(betas[1]).toBe('compact-2026-01-12');
+    // Anthropic: messages before the last compaction block are dropped (they are what the block replaces)
+    expect(sent[1].messages.map((m) => m.role)).toEqual(['assistant', 'user']);
     const assistant = sent[1].messages.find((m) => Array.isArray(m.content)
       && m.content.some((b: { type: string }) => b.type === 'compaction'));
     expect(assistant!.content).toEqual([

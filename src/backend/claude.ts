@@ -493,7 +493,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const kept: Anthropic.ContentBlockParam[] = [
         ...compactionBlocks(r.content), ...(text ? [{ type: 'text' as const, text }] : []), ...toolUses,
       ];
-      c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
+      const reply: Anthropic.MessageParam = { role: 'assistant', content: kept.length ? kept : '(no reply)' };
+      // Anthropic: the messages before the last compaction block are dropped, the block stands for them
+      c.messages = compactionBlocks(r.content).length ? [reply] : [...messages, reply];   // kept only once the turn is whole; an empty turn is refused by the API
       talks.set(id, c);
       return {
         text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
