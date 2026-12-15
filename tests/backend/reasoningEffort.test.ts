@@ -7,6 +7,8 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { openAiService } from '../../src/backend/openai';
 import { fakeServer } from './openaiStandIn';
 import { planServer, signedIn } from './chatgptStandIn';
+import { fakeApi } from './claudeStandIn';
+import { claudeTestService } from './claudeTestService';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const open = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) =>
@@ -82,5 +84,20 @@ describe('the reasoning effort setting', () => {
     const { service } = modelService({ config: { ...control, models }, fetch: api.fetch, token });
     await service.converse!({ model: 'mid', prompt: 'hi' });
     expect(api.sent[0].body.reasoning).toEqual({ effort: 'high' });
+  });
+});
+
+describe('the reasoning effort on direct Claude', () => {
+  const claudeAt = (efforts: Record<string, string>) => {
+    const api = fakeApi([{ text: 'a' }, { text: 'b' }]);
+    return { api, service: claudeTestService(api, { efforts }) };
+  };
+
+  it('sends the tier\'s effort as output_config.effort and nothing for a blank tier', async () => {
+    const { api, service } = claudeAt({ thorough: 'high' });
+    await service.complete({ model: 'thorough', prompt: 'x' });
+    await service.complete({ model: 'fast', prompt: 'x' });
+    expect(api.sent[0].output_config).toEqual({ effort: 'high' });
+    expect(api.sent[1]).not.toHaveProperty('output_config');
   });
 });

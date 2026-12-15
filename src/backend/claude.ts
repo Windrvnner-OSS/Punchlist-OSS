@@ -28,6 +28,7 @@ import {
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
+import { effortForModel, type TierEfforts } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -36,6 +37,8 @@ interface ClaudeOptions {
   key: string | SignInToken;
   /** the caller-supplied model for each tier */
   models: { fast: string; standard: string; thorough: string };
+  /** the reasoning effort for each tier's model (`output_config.effort`); blank sends none */
+  efforts?: TierEfforts;
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** stop with an error after this many calls to complete(), as a guard on spend in tests */
@@ -349,8 +352,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       return { kind: 'busy', error: lost, secrets: [clientKey] };
     }
   }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
+  /** the direct service sends the model's set effort in the documented field; a cloud transport sends none */
+  const withEffort = (input: Anthropic.MessageCreateParamsNonStreaming): Anthropic.MessageCreateParamsNonStreaming => {
+    const effort = effortForModel(o.models, o.efforts, input.model);
+    return effort ? { ...input, output_config: { ...input.output_config, effort: effort as 'low' } } : input;
+  };
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : streamed(input);
+    o.transport ? o.transport.messages(input) : streamed(withEffort(input));
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),

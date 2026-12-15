@@ -44,6 +44,7 @@ import {
 import { reportBusyResponse } from './modelGate';
 import { chatCap } from './chatCap';
 import { refusedTurn, responseMissing } from './openaiResponses';
+import { effortForModel, type TierEfforts } from './modelEffort';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
@@ -60,7 +61,7 @@ interface OpenAiOptions {
   /** the model for each tier, as the server names them */
   models: { fast: string; standard: string; thorough: string };
   /** the reasoning effort for each tier's model; a tier left out sends none and the service's own default applies */
-  efforts?: { fast?: string; standard?: string; thorough?: string };
+  efforts?: TierEfforts;
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** LibreOffice, for reading a spreadsheet as text; without it a spreadsheet cannot be uploaded */
@@ -303,11 +304,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   type Responding = {
     id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
   };
-  /** the effort set for the tier that names this model, if any */
-  const effortOf = (model: unknown): string | undefined => {
-    const tiers = ['fast', 'standard', 'thorough'] as const;
-    return tiers.map((t) => (o.models[t] === model ? o.efforts?.[t] : undefined)).find(Boolean);
-  };
+  const effortOf = (model: unknown) => effortForModel(o.models, o.efforts, model);
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
     const effort = effortOf(payload.model);

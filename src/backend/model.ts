@@ -85,7 +85,7 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   if (key) {
     // a signed-in person gets each tier's own model; only the env-key live run is light
     const models = o.token ? tiers : liveModels(env, tiers);
-    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models }) };
+    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models, efforts }) };
   }
   // the stand-in names nobody, so the person shown is the PC's signed-in user (no guessed identities)
   return { service: new StandInService(() => '', '') };
@@ -95,12 +95,15 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
   if (!o.token) throw new Error('The model service needs a sign-in token holder');
   const models = { fast: c.models.fast, standard: c.models.standard, thorough: c.models.thorough };
   const address = o.address || (provider === 'chatgpt' ? PLAN_ADDRESS : c.models.address);
-  const efforts = { fast: c.models.fastEffort, standard: c.models.standardEffort, thorough: c.models.thoroughEffort };
+  const { fastEffort: fast, standardEffort: standard, thoroughEffort: thorough } = c.models;
+  const efforts = { fast, standard, thorough };
   const options = { models, key: o.token, convert: o.convert, fetch: o.fetch };
   if (provider === 'gateway' || provider === 'azure' || provider === 'chatgpt') {
     const api = provider === 'gateway' ? c.models.api : 'responses';
     return {
-      service: openAiService({ ...options, efforts, base: address, route: provider, api, timeoutMs: c.timings.modelCall }),
+      service: openAiService({
+        ...options, efforts, base: address, route: provider, api, timeoutMs: c.timings.modelCall,
+      }),
     };
   }
   const route = provider === 'bedrock' ? { provider, region: c.bedrock.region } as const : { provider } as const;

@@ -112,11 +112,12 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
 const hostOnly = (address: string) => new URL(address).origin === address;
 
 /** The shipped model names for the three tiers (decision: one setting for every service). */
-/** A tier's reasoning effort: blank sends none and the service's own default applies (Decision in docs/decisions.md). */
+/** A tier's reasoning effort: blank sends none and the service's own default applies (see docs/decisions.md). */
 const effortSetting = (tier: string) => text(
   '',
   `Reasoning effort for the ${tier} model, like low, medium or high, as the service names it. Blank sends none. ` +
-    'Used by OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account.',
+    'Used by direct Claude (output_config.effort), OpenAI-compatible servers, a gateway, Azure OpenAI and a ' +
+    'ChatGPT account. Not used by North, Bedrock or Vertex AI.',
   0, 20, (value) => !value || /^[a-z]+$/.test(value) ? null : 'must be lower-case letters, like medium',
 );
 
@@ -792,7 +793,7 @@ const ACROSS: ((c: Control) => string | null)[] = [
   // North takes the host only, like https://north.example.com
   (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
     : 'models.address must be a host name only with north, like https://north.example.com',
-  // The call carries the model, not its tier, so tiers naming one model share its effort (Decision in docs/decisions.md)
+  // A call carries the model, not its tier, so tiers naming one model share its effort (docs/decisions.md)
   (c) => sharedModelEffortClash(c.models),
   (c) => c.limits.searchMemoKept <= c.limits.searchMemoMax ? null
     : 'limits.searchMemoKept must not exceed limits.searchMemoMax',
