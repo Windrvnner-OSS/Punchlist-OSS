@@ -114,9 +114,11 @@ also return the new record's permanent `id`. `add questions` returns its assigne
 To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
 including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
 
-When `add deals` finds a likely duplicate, its confirmation lists that deal and an `Impact:` line (also `impact` in
-JSON) with `twin`: `counterparty`, `createdAt`, `technology`, `newTechnology`, `documentsMatched` and
-`documentsInNewFolders`. The count is the data-room documents paired by name and size (see decisions).
+When `add deals` finds a likely duplicate, its confirmation lists that deal and labelled lines for its counterparty,
+structure, sector, technology and creation timestamp beside the new deal's, and how many of the existing data room's
+documents the new folders hold by name and size. `impact.twin` in JSON carries every value: `counterparty`,
+`newCounterparty`, `createdAt`, `structure`, `newStructure`, `sector`, `newSector`, `technology`, `newTechnology`,
+`documentsMatched`, `documentsInExistingRoom` and `documentsInNewFolders`.
 
 ### Kept text and notices
 
@@ -203,8 +205,8 @@ refused. Read the topic again before you retry.
 
 `look up` searches the selected deal's documents for its sponsor, parties and deal details.
 
-- Indexing does not start it, and it does not start the first check. A check run while a lookup is still running
-  does not wait for it.
+- Indexing starts it by itself, and the first check follows it (see Auto-run after indexing below). A check run
+  while a lookup is still running does not wait for it.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
   for a listed party joins that line (`Sponsor / Buyer`) with its source; no written text is removed.
 - It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.
@@ -214,6 +216,29 @@ refused. Read the topic again before you retry.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
+
+#### Auto-run after indexing
+
+When indexing ends, the host runs `look up` and then `check new` by itself. The `status --deal <deal>` field
+`autoRun` shows where that stands: `quiet`, `lookup`, `check`, `failed` (with the exact error; a host start or a run
+that finds documents pays it again), `retrying` (the service is away; each folder-watch round tries again),
+`waiting` (`checklist` or `documents`) or `declined`; it is null when nothing is owed.
+
+- `add deals`, `add folders`, `restore`, `index` and `scan docs` take `--auto-run=false` to skip it for that run
+  only. A later run that finds documents owes it again. Nothing is shown as checked: a declined run shows
+  `declined` until a lookup or a check runs.
+- A first index, and `scan docs`, run it at once. Documents the folder watch finds (`timings.folderCheck`) run it
+  once a later poll finds nothing more to index.
+- When the host starts, every ready deal that is open and not declined runs it, so a run the app was closed in the
+  middle of is finished; an owe that waits for a quiet poll still waits. A deal whose run was declined stays off until
+  a lookup, a check or a later run that finds documents.
+- The lookup runs once per deal (`keyInfoAt`); a failed lookup, or a lookup that read no document from a room that
+  has some, keeps the check from running. A deal with no documents or no checklist waits.
+- A failed step is tried again at the next round, up to `limits.aiRetries` more times, then rests until the next
+  run that finds documents or the host starts again. A service that cannot be reached, a missing sign-in and a check already running do not
+  count as tries.
+- `check new` runs the first pass by itself: it checks the new and changed documents against the checklist and the
+  findings without judging every item again. `check` still checks everything.
 
 `check` checks the whole deal. On success it returns the summary and `standing`, with every row from the deal's
 checklist. If no PC has read a folder it could not open, or any items or findings remain unchecked, `check` reports
@@ -225,7 +250,9 @@ A stopped check returns `standing` when the rows can be read. If the rows cannot
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
-were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
+were. The result gives the summary and `standing`, the rows of the chosen items. If any chosen item stays
+unchecked, the recheck reports “Not complete” and exits 1 in the same shape, with `standing` limited to the chosen
+items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
 
 The check summary keeps three counts apart. `checklistItems` is every item on the checklist. `itemsInRound` and

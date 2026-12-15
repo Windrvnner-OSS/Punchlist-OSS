@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { Folder } from '../../domain/model';
 import { dealMissing, defineAction } from '../action';
+import { chooseAutoRun } from '../autoRun';
+import { AutoRunInput } from '../autoRunInput';
 import { beginIndexing, foldersToResume } from '../indexing';
 import { settled } from '../settled';
 import type { Store } from '../store';
@@ -24,6 +26,7 @@ async function startRun(store: Store, dealId: string, folders: Folder[]): Promis
 
 const indexDealInput = z.object({
   dealId: z.string().min(1).describe('The deal whose folders to index'),
+  autoRun: AutoRunInput,
 });
 
 export const IndexDeal = defineAction({
@@ -38,6 +41,7 @@ export const IndexDeal = defineAction({
     if (missing) return missing;
     const deal = store.get().deals[input.dealId];
     if (deal.stage !== 'indexing') return fail(rejected(NOT_INDEXING));
+    chooseAutoRun(store, input.dealId, input.autoRun);
     // Resume unfinished folders, or all folders if none are pending.
     // #2009: a stop ends the caller's wait; the start, and the run it makes, go on
     const begun = await waitUnlessStopped(startRun(store, input.dealId, foldersToResume(store, deal)));

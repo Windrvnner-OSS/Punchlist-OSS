@@ -19,7 +19,7 @@ describe('saving while another workbook can arrive', () => {
       real(from, to);
       if (String(from) === path.join(d, FILE)) fs.writeFileSync(from, 'theirs, saved in that moment');
     });
-    expect(save(d, 'ours', was)).toEqual({ status: 'later' });
+    expect(save(d, 'ours', was)).toEqual({ status: 'later', reason: 'conflict' });
     vi.restoreAllMocks();
     expect(read(d)).toBe('theirs, saved in that moment');
     expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
@@ -157,7 +157,7 @@ it.each(linklessAttempts)('Linkless save and restore never replace a peer (%s)',
     const save = () => saveLog({ folder, file: FILE, bytes: bytes('New draft'), was: sha256(bytes(rows)), at });
     if (attempt === 'finally') expect(save).toThrow('Publication interrupted');
     else if (attempt === 'copy failure') expect(save).toThrow('Copy interrupted');
-    else expect(save()).toMatchObject({ status: 'later' });
+    else expect(save()).toMatchObject({ status: 'later', reason: 'conflict' });
     expect(read(folder)).toBe(peer);
     expect(list(path.join(folder, '01. Archive')).map((name) => read(path.join(folder, '01. Archive'), name)))
       .toEqual([rows]);

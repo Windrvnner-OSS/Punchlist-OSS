@@ -997,9 +997,9 @@
   "tests/host/cliProofStopHost.test.ts": [
     {
       "kind": "test",
-      "timeout": 120000,
+      "timeout": 240000,
       "count": 1,
-      "processReason": "Bulk approval on the 2,376-row profile exhausted the 59 s work window in two host runs."
+      "processReason": "Bulk approval on the 2,376-row profile exhausted the 59 s work window in two host runs. The Windows restart-draft step took 54 s to 114 s across runs of unchanged code and ended at 119 s against a 120 s deadline on three separate commits."
     }
   ],
   "tests/host/failureLogWiring.test.ts": [

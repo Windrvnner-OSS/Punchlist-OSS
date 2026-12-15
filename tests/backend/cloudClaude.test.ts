@@ -354,3 +354,60 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     expect(errorText(failed)).toContain('body read failed');
   });
 });
+
+describe('cloud Claude structured replies', () => {
+  const schema = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] };
+  const format = { type: 'json_schema', schema: { ...schema, additionalProperties: false } };
+
+  async function sentConfig(
+    route: Parameters<typeof cloudClaudeService>[0]['route'],
+    options: Partial<Parameters<typeof cloudClaudeService>[0]> = {},
+  ) {
+    let body: { output_config?: unknown } = {};
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key: tokenHolder({ waitMs: 100, token: 'a-key' }),
+      models: MODELS,
+      fetch: async (_url, init) => {
+        body = JSON.parse(String(init?.body));
+        return Response.json({ content: [{ type: 'text', text: '{"text":"a"}' }] });
+      },
+      ...options,
+    });
+    await service.complete({ model: 'fast', prompt: 'q', schema });
+    return body.output_config;
+  }
+
+  const bedrock = { provider: 'bedrock', region: 'us-east-1' } as const;
+  const vertex = { provider: 'vertex' } as const;
+  const onBedrock = (fast: string) => ({ models: { ...MODELS, fast } });
+
+  // each model's Bedrock model card (src/backend/bedrockStructuredOutput.ts): Structured outputs supported on
+  // bedrock-runtime and on Invoke; a regional prefix, a release date and a revision do not change the model
+  it.each([
+    'anthropic.claude-sonnet-5-5', 'us.anthropic.claude-sonnet-5-5-v1:0', 'eu.anthropic.claude-opus-4-5-20251101-v1:0',
+    'anthropic.claude-opus-4-7', 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'anthropic.claude-fable-5-2',
+  ])('sends the closed schema to Bedrock for %s', async (fast) => {
+    expect(await sentConfig(bedrock, onBedrock(fast))).toEqual({ format });
+  });
+
+  it.each([
+    'anthropic.claude-v2', 'anthropic.claude-sonnet-4-20250514-v1:0', 'anthropic.claude-opus-4-1-20250805-v1:0',
+  ])(
+    'sends no format to Bedrock for %s, whose model card does not list structured outputs', async (fast) => {
+      expect(await sentConfig(bedrock, onBedrock(fast))).toBeUndefined();
+    },
+  );
+
+  it('keeps Bedrock effort beside the format', async () => {
+    const options = { ...onBedrock('anthropic.claude-sonnet-5-5'), efforts: { fast: 'low' } };
+    expect(await sentConfig(bedrock, options)).toEqual({ effort: 'low', format });
+  });
+
+  // vercel/ai sends native output on Vertex AI only on an opt-in (google-vertex-anthropic-provider.ts:305-308), and
+  // the one-model-setting decision allows no Vertex-only setting, so Vertex AI keeps the prompt-only path
+  it.each(['claude-opus-4-7', 'claude-sonnet-5-5'])('sends no format to Vertex for %s, keeps effort', async (fast) => {
+    const models = { ...MODELS, fast };
+    expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
+    expect(await sentConfig(vertex, { models })).toBeUndefined();
+  });
+});

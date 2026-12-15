@@ -10,7 +10,7 @@ import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { northStandIn, jwt, type ChatBody } from './northStandIn';
-import { withoutCleanup } from './northKit';
+import { answer, withoutCleanup } from './northKit';
 import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
@@ -43,9 +43,9 @@ async function setUp(o: Parameters<typeof northStandIn>[0] = {}, token = 'good-t
 }
 
 describe('who and which models', () => {
-  it('whoami names the person North has signed in, and every call carries the bearer token under /api', async () => {
+  it('whoami returns the email North sends, unchanged, and every call carries the bearer token', async () => {
     const { north, svc } = await setUp();
-    expect(await svc.whoami()).toEqual({ name: 'jdoe' });
+    expect(await svc.whoami()).toEqual({ name: 'jdoe@example.com' });
     expect(north.seen[0]).toMatchObject({ method: 'GET', path: '/v1/users/me', auth: 'Bearer good-token' });
   });
   it('models: every page of /v2/models, by name, with the tiers from the control file', async () => {
@@ -506,4 +506,44 @@ it('reports North usage including a cut-off', async () => {
   expect(seen).toHaveLength(1);
   await expect(svc.converse!(input, (use) => seen.push(use))).rejects.toMatchObject({ code: 'cutoff' });
   expect(seen).toEqual([{ input: 12, output: 2 }, { input: 12, output: 2 }]);
+});
+
+describe('North structured replies', () => {
+  const schema = { type: 'object', properties: { note: { type: 'string' } } };
+  const format = { type: 'json_object', json_schema: schema };
+  const tools = [{ name: 'search', description: 'Search documents.', parameters: { type: 'object' } }];
+
+  function setup() {
+    const chats: unknown[] = [];
+    const svc = northService({
+      address: 'https://north.example',
+      token: tokenHolder({ waitMs: 100, token: 'good-token' }),
+      models: TIERS,
+      fetch: withoutCleanup(async (_url, init) => {
+        chats.push(JSON.parse(String(init?.body)));
+        return answer();
+      }),
+    });
+    return { chats, svc };
+  }
+
+  it('sends the original reply schema on a one-off chat without strict tools', async () => {
+    const { chats, svc } = setup();
+    await svc.complete({ model: 'fast', prompt: 'q', schema });
+    expect(chats[0]).toHaveProperty('response_format', format);
+    expect(chats[0]).not.toHaveProperty('strict_tools');
+  });
+
+  it('sends a reply schema and strict tools on a conversation turn', async () => {
+    const { chats, svc } = setup();
+    await svc.converse!({ model: 'fast', prompt: 'q', tools, schema });
+    expect(chats[0]).toMatchObject({ response_format: format, strict_tools: true });
+  });
+
+  it('sends strict tools without a response format when only tools are supplied', async () => {
+    const { chats, svc } = setup();
+    await svc.converse!({ model: 'fast', prompt: 'q', tools });
+    expect(chats[0]).toHaveProperty('strict_tools', true);
+    expect(chats[0]).not.toHaveProperty('response_format');
+  });
 });

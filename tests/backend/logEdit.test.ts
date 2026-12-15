@@ -408,7 +408,7 @@ describe.skipIf(!has)('updating a log where it is', () => {
     expect(fs.readFileSync(path.join(versions, archiveName))).toEqual(originalBytes);
     const [log] = await lo.sheets!(logPath);
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
-    expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later' } });
+    expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
   }, processTimeout);
   // #1107: a cell is written exactly as given, so what the next update reads back is not a change. A CSV log is
   // saved as a workbook beside it, with the same cells.

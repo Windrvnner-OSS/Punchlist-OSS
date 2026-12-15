@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import type { Plugin } from 'vite';
+import { recordDecline } from '../../src/app/autoRun';
 import { Store } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -376,6 +377,8 @@ export async function seed(
       name: 'Journal fixture', folders: [], ...dealFields,
     }));
     const dealId = Object.keys(store.get().deals)[0];
+    // a host start pays what a ready deal owes (#1739); these fixtures are about what the tests start, not about that
+    recordDecline(store, dealId);
     resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Original' }));
     const questionId = Object.keys(store.get().questions)[0];
     for (const text of moreQuestions) {

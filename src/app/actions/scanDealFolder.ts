@@ -4,7 +4,9 @@ import { defineAction, dealMissing } from '../action';
 import { overlap } from '../commands/deals';
 import { folderListed, guessLabel } from '../dealFolders';
 import { likelyTwin } from '../dupes';
+import type { State } from '../state';
 import { DataRoomFolderPath } from '../folderInput';
+import type { RoomMatch } from '../../ports';
 import type { Store } from '../store';
 
 async function scanFolderPaths(store: Store, paths: string[]) {
@@ -24,6 +26,22 @@ async function findRoomTwin(store: Store, paths: string[], dealId?: string) {
   const matches = await store.services.docs.sameRoom(paths, otherDeals);
   if (!matches.ok) return matches;
   return ok(likelyTwin(state, { name: '' }, matches.value)?.room);
+}
+
+/**
+ * How much of the likely duplicate's data room the new folders hold, when that deal was not found by its data room
+ * (a complete match already says). Asked only once a twin exists, so a partial overlap never makes one (#1739).
+ */
+export async function overlapOfTwin(
+  store: Store,
+  input: { name: string; counterparty?: string },
+  paths: string[],
+  room?: RoomMatch,
+) {
+  const state: Pick<State, 'deals'> = store.get();
+  const twin = likelyTwin(state, input, room ? [room] : []);
+  if (!twin || twin.room || !paths.length || !store.services.docs.roomOverlap) return ok(undefined);
+  return store.services.docs.roomOverlap(paths, twin.deal.id);
 }
 
 export async function prepareTypedFolders(

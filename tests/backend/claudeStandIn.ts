@@ -26,7 +26,7 @@ interface Options {
   answer?: (seen: SeenTurn) => Reply;
   noTools?: boolean;
   models?: {
-    id: string; display_name?: string; max_tokens?: number; max_input_tokens?: number; capabilities?: object;
+    id: string; display_name?: string; aliases?: string[]; max_tokens?: number; max_input_tokens?: number; capabilities?: object;
   }[];
 }
 
@@ -194,6 +194,13 @@ export function fakeApi(script: Reply[] | Options = []) {
       if (reply.down) throw new TypeError('fetch failed');
       sent.push(input);
       return messageResponse(reply, input.stream === true);
+    }
+    // GET /v1/models/{id} answers an alias with the model it names (the Models API retrieve reference)
+    const retrieved = /^\/v1\/models\/(.+)$/.exec(path)?.[1];
+    if (retrieved) {
+      const known = (options.models ?? []).find((m) => m.id === retrieved || m.aliases?.includes(retrieved));
+      if (!known) return json(claudeErrorBody('not_found_error', `model: ${retrieved}`), 404);
+      return json({ type: 'model', created_at: CREATED_AT, ...known });
     }
     if (path === '/v1/models') {
       const models = options.models ?? [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }];
