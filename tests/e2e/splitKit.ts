@@ -2,6 +2,7 @@
 // copy of the data room and its own sync folder, a link between the sync folders that stands in for OneDrive (and can
 // be paused, each way), a stand-in model that is slow enough for the PCs to overlap, and short times for liveness.
 import { chained } from '../../src/domain/errors';
+import { PAIR_BLOCK } from './pairBlocks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, untilIndexed, StandInService, type PcApp } from './kit';
@@ -282,7 +283,8 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
     }
   };
   try {
-    const common = { batch: o.batch, checklist, timing: { ...FAST, ...o.timing } };
+    // two PCs share blocks of PAIR_BLOCK items (pairBlocks.ts); a lone PC keeps the kit's default
+    const common = { batch: o.batch ?? (o.one ? undefined : PAIR_BLOCK), checklist, timing: { ...FAST, ...o.timing } };
     const A = await pcApp(root, 'Office', {
       ...common, service: o.serviceA ?? svcA, user: o.users?.[0] ?? 'adoe',
       shared: sync.A, inTouch: () => touch.A, now: o.nowA, clock: o.clockA,
@@ -332,6 +334,11 @@ export function logOf(dir: string, dealId: string): (RLine & Record<string, any>
 export const roundsOf = (dir: string, dealId: string) => view(logOf(dir, dealId)).rounds;
 /** the lines both PCs have written for the deal: a wait that watches it restarts while either PC makes progress */
 export const linesWritten = (p: Pair) => logOf(p.sync.A, p.dealId).length + logOf(p.sync.B, p.dealId).length;
+/** whether two sync folders hold the same lines of a deal's check log, whichever file each line is in */
+export function sameLog(dirA: string, dirB: string, dealId: string): boolean {
+  const lines = (dir: string) => logOf(dir, dealId).map((line) => JSON.stringify(line)).sort();
+  return JSON.stringify(lines(dirA)) === JSON.stringify(lines(dirB));
+}
 /** wait until every round on the deal has ended, as both PCs see it */
 export async function allEnded(p: Pair, ms = 20000) {
   const everyRoundEnded = () => {
@@ -342,6 +349,23 @@ export async function allEnded(p: Pair, ms = 20000) {
   };
   await until('every round to end', everyRoundEnded, ms, () => linesWritten(p));
   await p.A.backend.idle(); await p.B.backend.idle();
+}
+/**
+ * Every round has ended and what each PC shows can be compared: both hold the same check log, and each has pulled the
+ * other's record changes. Rows and findings are read from a PC's own copy, so a line the sync has not yet carried
+ * across would make two PCs differ, whatever the app does.
+ */
+export async function allEndedAndSynced(p: Pair, ms = 20000) {
+  await allEnded(p, ms);
+  const agree = () => {
+    p.net.now();
+    return sameLog(p.sync.A, p.sync.B, p.dealId);
+  };
+  await until('both PCs to hold the same check log', agree, ms, () => linesWritten(p));
+  for (const peer of [p.A, p.B]) {
+    const synced = await peer.backend.repo.sync!();
+    if (!synced.ok) throw chained(synced.error.message, synced.error);
+  }
 }
 /** a PC's checks, with the entries the app does not call itself (the first pass, settled, close) */
 export const aiOf = (P: PcApp) => P.backend.ai as unknown as ReturnType<typeof nodeAi>;

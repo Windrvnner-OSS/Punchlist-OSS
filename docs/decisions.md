@@ -321,6 +321,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
   its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
   source or unresolved reason, with Clear and Undo (#2).
+- Decision: Each judgment of an answer against a linked checklist item or issue keeps its verdict and the model's
+  reason, whatever the verdict, as a notice kept on this PC until closed (#2).
 - A resolved mark that cites a response records the response it settled on. If that response is changed or
   withdrawn, the mark stays recorded and shows `response changed since marked` or `source no longer present`, the
   item stands as a gap, `close settled` does not offer its questions, and a new answer is judged again (#2).
@@ -882,7 +884,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   matched. A North chat reply with no `finish_reason` stands unless it carries an `error`. An OpenAI-compatible turn
   refused with a 400 or 404 is a conversation that is gone only when Retrieve a response answers 404 for its
   previous response; the refusal's own wording is not matched.
-- Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
+- Decision: Chat Completions calls send `max_completion_tokens` to OpenAI and Azure, as their references say, and
+  `max_tokens` to a gateway, which Ollama, LiteLLM's generic route, vLLM and oMLX all read. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
   `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Bedrock 403 whose error type is
   `MPAgreementBeingCreated` (a Marketplace subscription still being created) is asked again after 15 minutes, as
