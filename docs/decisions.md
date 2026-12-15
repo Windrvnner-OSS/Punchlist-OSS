@@ -43,6 +43,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
+  That confirmation's `impact` shows the likely duplicate's counterparty, creation timestamp and technology as stored,
+  the new deal's technology, and how many documents are the same: `documentsMatched` of the existing deal's data room
+  found among the `documentsInNewFolders` (null when the new folders do not hold that data room) (#1739).
 - A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
   The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
   (#1018, #2264).
