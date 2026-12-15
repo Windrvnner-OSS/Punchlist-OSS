@@ -323,6 +323,8 @@ export interface AiDocs extends EvidenceDocuments {
   wantedPreview?(
     doc: { docId: string; doc: string }, bytes: Uint8Array,
   ): { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> };
+  /** #411: the preview's bytes in a private file while its call runs, to be read again if the service loses it */
+  keepPreviewFile?(name: string, bytes: Uint8Array): { file: string; release(): void };
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
   /** of these documents, those out of reach because a folder they are in may not be opened by this person, with that folder; without it, none */
@@ -3252,7 +3254,12 @@ export function nodeAi(o: AiOptions) {
       const fast = (await models()).fast;
       const file = await issuesListFile(o, keptFailure, missingSource, i, fast);
       if (!file.ok) return file;
-      const got = await readIssuesList(i.doc.doc, file.value, fast, askIssueArray);
+      let got: Awaited<ReturnType<typeof readIssuesList>>;
+      try {
+        got = await readIssuesList(i.doc.doc, file.value, fast, askIssueArray);
+      } finally {
+        file.value.release();
+      }
       if (!got.ok) return got;
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
