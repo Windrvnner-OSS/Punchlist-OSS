@@ -1,6 +1,6 @@
 import { beginSha256, type Sha256Digest } from '../domain/sha256';
 import fs from 'node:fs';
-import { expected } from '../domain/errors';
+import { chained, expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
 const MAGIC = Buffer.from('Punchlist meaning\x00');
@@ -8,7 +8,11 @@ const DIGEST_BYTES = 16;
 const PREFIX_BYTES = MAGIC.length + 8 + DIGEST_BYTES;
 export const BLOCK_BYTES = 64 * 1024;
 
-type Header = { id: string; kind: 'batch' | 'commit'; parts?: number } | { kind: 'complete'; generation: number };
+type Header = { id: string; kind: 'batch' | 'commit'; parts?: number }
+  | { kind: 'complete'; generation: number }
+  | { kind: 'directory' };
+
+const TRAILER_BYTES = 8;
 
 export interface Frame {
   start: number;
@@ -59,6 +63,7 @@ export function writeFrame(fd: number, start: number, header: Header, bytes: Buf
 function parseHeader(metadata: Buffer): Header | undefined {
   try {
     const header = JSON.parse(metadata.toString('utf8')) as Header | null;
+    if (header?.kind === 'directory') return header;
     if (header?.kind === 'complete') {
       if (Number.isSafeInteger(header.generation) && header.generation > 0) return header;
     } else if (header && typeof header.id === 'string') {
@@ -89,7 +94,9 @@ function rejectedFrame(start: number, reason: string): undefined {
   return undefined;
 }
 
-function readFrame(fd: number, start: number, length: number, scratch: Buffer, rowBytes: number): Frame | undefined {
+function readFrame(
+  fd: number, start: number, length: number, scratch: Buffer, rowBytes?: number,
+): Frame | undefined {
   if (start + PREFIX_BYTES > length) return;
   const prefix = Buffer.allocUnsafe(PREFIX_BYTES);
   readAll(fd, prefix, prefix.length, start);
@@ -100,14 +107,14 @@ function readFrame(fd: number, start: number, length: number, scratch: Buffer, r
   const end = payload + vectorBytes;
   // The writer uses content ids and short record kinds. Reject corrupt lengths before allocating.
   if (end > length) return;
-  if (metadataBytes > scratch.length || vectorBytes % rowBytes) {
+  if (metadataBytes > scratch.length || (rowBytes && vectorBytes % rowBytes)) {
     return rejectedFrame(start, 'Invalid frame lengths');
   }
   const metadata = scratch.subarray(0, metadataBytes);
   readAll(fd, metadata, metadataBytes, start + PREFIX_BYTES);
   const header = parseHeader(metadata);
-  if (!header) return;
-  if (header.kind === 'batch' ? !vectorBytes : !!vectorBytes) {
+  if (!header || (header.kind === 'directory') !== (rowBytes === undefined)) return;
+  if (header.kind === 'batch' || header.kind === 'directory' ? !vectorBytes : !!vectorBytes) {
     return rejectedFrame(start, 'Invalid frame payload length');
   }
   const hash = beginFrameDigest(prefix, metadata);
@@ -123,17 +130,96 @@ function readFrame(fd: number, start: number, length: number, scratch: Buffer, r
   return { start, payload, end, header };
 }
 
-export function* scanFrames(fd: number, rowBytes: number): Iterable<Frame> {
-  const length = fs.fstatSync(fd).size;
-  const scratch = Buffer.allocUnsafe(BLOCK_BYTES);
-  let offset = 0;
+interface ScanRange {
+  start: number;
+  end: number;
+  block: Buffer;
+}
+
+export function* scanFrames(fd: number, rowBytes: number, range?: ScanRange): Iterable<Frame> {
+  const length = range?.end ?? fs.fstatSync(fd).size;
+  const scratch = range?.block ?? Buffer.allocUnsafe(BLOCK_BYTES);
+  let offset = range?.start ?? 0;
   while (offset < length) {
     const frame = readFrame(fd, offset, length, scratch, rowBytes);
     if (!frame) {
+      if (range) return;
       offset = nextMagic(fd, offset + 1, length, scratch);
       continue;
     }
     yield frame;
     offset = frame.end;
+  }
+}
+
+export interface DirectoryEntry {
+  docId: string;
+  offset: number;
+  length: number;
+  rows: number;
+}
+
+export function strictRecord(
+  fd: number, entry: DirectoryEntry, rowBytes: number, block: Buffer, validate: (bytes: Buffer) => void,
+): void {
+  const { offset: start, length, rows, docId } = entry;
+  const end = start + length;
+  let parts = 0;
+  let decodedRows = 0;
+  for (const frame of scanFrames(fd, rowBytes, { start, end, block })) {
+    const { header } = frame;
+    if (!('id' in header) || header.id !== docId) throw new Error('Invalid meaning record document ID.');
+    if (header.kind === 'commit') {
+      if (frame.end !== end || header.parts !== parts) throw new Error('Invalid meaning record end or part count.');
+      if (!rows || decodedRows !== rows) throw new Error('Invalid meaning record row count.');
+      return;
+    }
+    parts++;
+    decodedRows += (frame.end - frame.payload) / rowBytes;
+    recordPayload(fd, frame, rowBytes, block, validate);
+  }
+  throw new Error('Invalid meaning record end.');
+}
+
+function recordPayload(
+  fd: number, frame: Frame, rowBytes: number, block: Buffer, consume: (bytes: Buffer) => void,
+): void {
+  const capacity = block.length - block.length % rowBytes;
+  for (let offset = frame.payload; offset < frame.end;) {
+    const size = Math.min(capacity, frame.end - offset);
+    readAll(fd, block, size, offset);
+    consume(block.subarray(0, size));
+    offset += size;
+  }
+}
+
+export function writeDirectory(fd: number, start: number, directory: object): void {
+  const frame = writeFrame(fd, start, { kind: 'directory' }, Buffer.from(JSON.stringify(directory)));
+  const trailer = Buffer.alloc(TRAILER_BYTES);
+  trailer.writeBigUInt64LE(BigInt(frame.end - start));
+  writeAll(fd, trailer);
+}
+
+export function readDirectory(fd: number, length: number, block: Buffer): { start: number; value: unknown } {
+  const end = length - TRAILER_BYTES;
+  if (end < PREFIX_BYTES) throw new Error('Incomplete meaning pack directory.');
+  readAll(fd, block, TRAILER_BYTES, end);
+  const bytes = block.readBigUInt64LE();
+  if (bytes > BigInt(end) || bytes < BigInt(PREFIX_BYTES)) throw new Error('Invalid meaning pack directory length.');
+  const start = end - Number(bytes);
+  const frame = readFrame(fd, start, end, block);
+  if (!frame || frame.end !== end) throw new Error('Invalid meaning pack directory frame.');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let json = '';
+  for (let offset = frame.payload; offset < end;) {
+    const size = Math.min(block.length, end - offset);
+    readAll(fd, block, size, offset);
+    json += decoder.decode(block.subarray(0, size), { stream: true });
+    offset += size;
+  }
+  try {
+    return { start, value: JSON.parse(json + decoder.decode()) as unknown };
+  } catch (error) {
+    throw chained('Reading the meaning pack directory JSON', error);
   }
 }

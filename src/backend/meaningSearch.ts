@@ -56,7 +56,7 @@ export interface MeaningSearch {
 /** Allow for Float32 rounding when checking that incoming rows have unit norm. */
 const UNIT_NORM_TOLERANCE = 0.00001;
 
-function validVectors(vectors: Float32Array, dimensions: number): boolean {
+export function validVectors(vectors: Float32Array, dimensions: number): boolean {
   if (vectors.length === 0 || vectors.length % dimensions) return false;
   for (let offset = 0; offset < vectors.length; offset += dimensions) {
     let squaredNorm = 0;

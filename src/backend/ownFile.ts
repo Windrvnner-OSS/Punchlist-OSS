@@ -38,8 +38,12 @@ export function wholeLines(text: string, from = 0, once?: Set<string>, key: (lin
  * (for example, "-COMPUTER", " (1)", or " - Copy").
  */
 export function dealFilePattern(kind: string, dealId: string): RegExp {
-  const scope = dealId.replace(/[^A-Za-z0-9_]/g, '');
+  const scope = dealFileScope(dealId);
   return new RegExp(`^(${kind}-.+-${scope})([- ][^/]*)?\\.jsonl$`);
+}
+
+export function dealFileScope(dealId: string): string {
+  return dealId.replace(/[^A-Za-z0-9_]/g, '');
 }
 
 /** Every PC reads the same journal files in the same order. */

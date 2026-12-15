@@ -6,11 +6,15 @@ import { control } from '../control';
 import { nodeFolder, retryWhenBusy } from './nodeFolder';
 import { temporaryFileName } from './temporaryFile.mjs';
 import { noted } from '../ports/errorNotes';
+import { withPublishedFile } from './publishedBytes';
 
 type Rows = { docId: string; vectors: Float32Array };
 
 export interface MeaningFile {
   has(docId: string): boolean;
+  readonly workFolder: string;
+  recordBytes(docId: string): number | undefined;
+  copyRecord(docId: string, into: (bytes: Buffer) => void, block?: Buffer): void;
   rowCount(docId: string): number | undefined;
   begin(docId: string): { append(vectors: Float32Array): void; commit(): void; cancel(): void };
   rows(ids: ReadonlySet<string>): Iterable<Rows>;
@@ -78,11 +82,11 @@ function scan(fd: number, rowBytes: number) {
   return { docs, end: settled, sealBytes: damaged ? 0 : sealBytes, generation: damaged ? 0 : generation };
 }
 
-function copyRecord(source: number, target: number, record: RecordFrames, block: Buffer): void {
+function streamRecord(source: number, record: RecordFrames, block: Buffer, into: (bytes: Buffer) => void): void {
   for (let offset = record.start; offset < record.end;) {
     const size = Math.min(record.end - offset, block.length);
     readAll(source, block, size, offset);
-    writeAll(target, block.subarray(0, size));
+    into(block.subarray(0, size));
     offset += size;
   }
 }
@@ -94,7 +98,7 @@ function compact(file: string, records: Iterable<RecordFrames>, generation: numb
   try {
     usingFile(file, 'r', (source) => usingFile(path.join(path.dirname(file), temporary), 'wx', (target) => {
       const block = Buffer.allocUnsafe(BLOCK_BYTES);
-      for (const record of records) copyRecord(source, target, record, block);
+      for (const record of records) streamRecord(source, record, block, (bytes) => writeAll(target, bytes));
       if (generation) writeFrame(target, fs.fstatSync(target).size, { kind: 'complete', generation }, EMPTY);
       fs.fsyncSync(target);
     }));
@@ -138,6 +142,19 @@ class VectorFile implements MeaningFile {
 
   has(id: string): boolean { return this.records.docs.has(id); }
   rowCount(id: string): number | undefined { return this.records.docs.get(id)?.count; }
+  get workFolder(): string { return path.dirname(this.file); }
+
+  recordBytes(id: string): number | undefined {
+    const record = this.records.docs.get(id);
+    return record && record.end - record.start;
+  }
+
+  copyRecord(id: string, into: (bytes: Buffer) => void, block = Buffer.allocUnsafe(BLOCK_BYTES)): void {
+    const record = this.records.docs.get(id);
+    if (!record) throw new Error(`No committed meaning record for ${id}.`);
+    withPublishedFile(this.file, 'r', undefined, (fd) => streamRecord(fd, record, block, into));
+  }
+
   generation(): number { return this.records.generation; }
   releaseRows(): void {
     this.cached.clear();
