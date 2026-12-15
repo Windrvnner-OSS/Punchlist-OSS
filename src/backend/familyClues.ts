@@ -52,15 +52,45 @@ export function backingLabel(scope: 'full' | 'partial'): string {
     : 'Latest known — partial comparison, no clean later draft';
 }
 
+/** #1801: A live sibling rendition still supplies the wanted version. */
+export function missingWantedVersion(family: Family): FamilyVersion | undefined {
+  const selected = family.selectedDocId;
+  const wanted = selected === null
+    ? family.versions?.find(({ id }) => id === family.missingLatestVersionId)
+    : family.versions?.find(({ renditions }) => renditions.includes(selected))
+      // A linked family without a stored decision treats each draft as its own version.
+      ?? { id: selected, renditions: [selected], completeness: 'complete' };
+  if (!wanted?.renditions.length) return undefined;
+  const gone = new Set(family.drafts.filter(({ gone }) => gone).map(({ docId }) => docId));
+  return wanted.renditions.every((id) => gone.has(id)) ? wanted : undefined;
+}
+
+/** The gone draft the notice names and sits on: the chosen one, else the version's first rendition. */
+function noticeDocId(family: Family, wanted: FamilyVersion): string {
+  return family.selectedDocId !== null && wanted.renditions.includes(family.selectedDocId)
+    ? family.selectedDocId : wanted.renditions[0];
+}
+
+export function missingNotice(
+  family: Family, handle: (draft: FamilyDraft) => string = ({ name }) => name,
+): string | undefined {
+  const wanted = missingWantedVersion(family);
+  if (!wanted) return undefined;
+  const missing = family.drafts.find(({ docId }) => docId === noticeDocId(family, wanted));
+  if (!missing) return undefined;
+  const current = family.drafts.find(({ current }) => current);
+  const status = current ? `"${handle(current)}" is now current` : 'no draft is current';
+  return `"${handle(missing)}" is no longer in the room; ${status}.`;
+}
+
 function currentClue(family: Family, handle: (id: string) => string): string {
   if (family.chosen) return `Current chosen: ${handle(family.selectedDocId!)}`;
-  const missingNewest = family.versions?.some(({ id }) => id === family.missingLatestVersionId);
-  const missingLinkedChoice = family.linked && family.drafts.some(({ docId, gone }) =>
-    docId === family.selectedDocId && gone);
-  if (missingLinkedChoice) {
+  // #1801: the same trigger as the notice, so the model text never says a live draft is gone
+  const missing = missingWantedVersion(family);
+  if (missing && family.linked) {
     return 'Current version is the most recent remaining draft; the chosen draft is no longer in the room.';
   }
-  if (missingNewest) {
+  if (missing && family.selectedDocId === null) {
     return 'Current version is the next newest by evidence; the newest draft is no longer in the room.';
   }
   return 'Current version is newest by evidence.';
@@ -140,16 +170,30 @@ function draftEntry(
 }
 
 function historyDrafts(family: Family) {
-  if (!family.versions) return family.drafts.map((draft) => ({ draft }));
+  const wanted = missingWantedVersion(family);
+  const missingId = wanted && noticeDocId(family, wanted);
+  const notice = missingId === undefined ? undefined : missingNotice(family);
+  // every gone draft says so; the newest or chosen one also says what is current now (#1801)
+  const goneSaid = ({ name }: FamilyDraft) => `"${name}" is no longer in the room.`;
+  // one row stands for a version, so it also says which of the version's other renditions are gone
+  const noticeFor = (draft: FamilyDraft, members: readonly FamilyDraft[] = []) => {
+    const own = draft.docId === missingId && notice ? [notice] : draft.gone ? [goneSaid(draft)] : [];
+    const others = members.filter(({ docId, gone }) => gone && docId !== draft.docId).map(goneSaid);
+    const said = [...own, ...others];
+    return said.length ? { notice: said.join(' ') } : {};
+  };
+  if (!family.versions) return family.drafts.map((draft) => ({ draft, ...noticeFor(draft) }));
   const drafts = new Map(family.drafts.map((draft) => [draft.docId, draft]));
   return family.versions.flatMap((version) => {
     const members = version.renditions.map((id) => drafts.get(id)).filter((draft) => draft !== undefined);
     // #1801: A missing chosen rendition shows its live sibling, and shows itself only when none is live.
     const draft = members.find(({ docId, gone }) => docId === family.selectedDocId && !gone)
       ?? members.find(({ gone }) => !gone)
+      ?? members.find(({ docId }) => docId === missingId)
       ?? members.find(({ docId }) => docId === family.selectedDocId) ?? members[0];
     return draft ? [{
       draft,
+      ...noticeFor(draft, members),
       renditionIds: version.renditions,
       attachmentIds: version.attachments ?? [],
       completeness: version.completeness,
