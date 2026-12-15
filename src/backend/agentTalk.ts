@@ -12,6 +12,7 @@ import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
 import type { AgentRun } from './agentRun';
+import { toolLoopRules } from './agentPrompts';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
 import { NO_RESULT, type ModelService, type ToolResult, type ToolSpec } from './service';
@@ -178,7 +179,7 @@ export class KeptConversation {
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */
   async ask(turn: Turn, tried = 0, reason = '', shortened = false): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
-    const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
+    const system = this.mode !== 'inline' ? `${turn.native}\n\n${toolLoopRules(kit.rules)}` : turn.system;
     if (turn.compact) await this.fit(turn, system, true);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
     const fresh = !this.id;

@@ -8,6 +8,7 @@ import { expectOk } from '../expectOk';
 import { chatAgent, replyShape } from '../../src/backend/agent';
 import type { AgentKit, Ask, TalkAsk } from '../../src/backend/agentKit';
 import { CHECK_NATIVE, CHECK_SHAPE, inlineCheckTools } from '../../src/backend/agentCheckTools';
+import { DOCUMENT_JSON_RULE } from '../../src/backend/agentPrompts';
 import { FAILED_TWICE } from '../../src/backend/agentFailures';
 import { inlineTools, nativeTools } from '../../src/backend/agentPrompts';
 import { ITEM, RECORDS, agent, answerOf, find, folder, kitWith, question } from './agentCheckToolsKit';
@@ -148,6 +149,30 @@ describe('a reply with badly shaped calls is re-asked with its reason (8.T3)', (
       expect(await hook!(list, reply)).toBe(false);
       expect(await hook!('{"tool": "find", "query": "a"}', { tool: 'find', query: 'a' })).toBe(false);
     }
+  });
+});
+
+describe('the system prompt does not ask for one JSON object beside a list of calls', () => {
+  const rules = { rules: DOCUMENT_JSON_RULE };
+  const ONE_OBJECT = 'Reply with one JSON object and nothing else.';
+
+  it.each(['check', 'chat'])('%s, in the reply text', async (loop) => {
+    const systems: string[] = [];
+    const { kit } = kitWith(() => (loop === 'check' ? answerOf({ id: ITEM, result: 'gap' }) : DONE), rules);
+    const spying = { ...kit, askJson: async (ask: Ask) => (systems.push(ask.system ?? ''), kit.askJson(ask, [], '')) };
+    if (loop === 'check') await agent(spying as AgentKit).check(question());
+    else await chatAgent(spying as AgentKit).answer(CHAT);
+    expect(systems[0]).toContain('Answer only from the documents you are given.');
+    expect(systems[0]).toContain('or a list of');
+    expect(systems[0]).not.toContain(ONE_OBJECT);
+  });
+
+  it.each(['check', 'chat'])('%s, with native calls', async (loop) => {
+    const { kit, asked } = nativeKit([loop === 'check' ? answerOf({ id: ITEM, result: 'gap' }) : DONE], [[]], rules);
+    if (loop === 'check') await agent(kit).check(question());
+    else await chatAgent(kit).answer(CHAT);
+    expect(asked[0].system).toContain('Answer only from the documents you are given.');
+    expect(asked[0].system).not.toContain(ONE_OBJECT);
   });
 });
 

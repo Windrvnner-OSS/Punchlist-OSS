@@ -42,7 +42,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
+import { inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -145,7 +145,7 @@ class Answering {
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
     const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
-    const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
+    const instructions = Buffer.byteLength(tools + toolLoopRules(kit.rules) + DATA_RULE);
     const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
     const chars = Math.max(0, (limit - instructions - context) / 2);
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
@@ -288,7 +288,7 @@ class Answering {
       turnLine,
       docLine,
       system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
-        + kit.rules,
+        + toolLoopRules(kit.rules),
       native: nativeTools(adding, kit.requireSearchAnswer),
       specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,

@@ -34,7 +34,7 @@ import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inline
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
-import { promptTail } from './agentPrompts';
+import { promptTail, toolLoopRules } from './agentPrompts';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -225,7 +225,7 @@ class CheckLoop {
     return {
       full: () => this.prompt(listing, turnLine, docLine),
       files, preparation, listing, turnLine, docLine,
-      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook)}\n\n${kit.rules}`,
+      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook)}\n\n${toolLoopRules(kit.rules)}`,
       native: CHECK_NATIVE,
       specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook),
       keys: CHECK_KEYS,

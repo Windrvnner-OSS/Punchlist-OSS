@@ -48,8 +48,13 @@ export function promptTail(
 
 const ROLE = 'You are researching a question about a deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';
-export const DOCUMENT_JSON_RULE = 'Answer only from the documents you are given. '
-  + 'Reply with one JSON object and nothing else.';
+const ONE_OBJECT_RULE = 'Reply with one JSON object and nothing else.';
+export const DOCUMENT_JSON_RULE = `Answer only from the documents you are given. ${ONE_OBJECT_RULE}`;
+/**
+ * The rules of a tool loop's system prompt: a turn may send a list of calls (or native calls), so the one-object
+ * sentence is left to the tool text, which says how a turn is answered.
+ */
+export const toolLoopRules = (rules: string): string => rules.replace(` ${ONE_OBJECT_RULE}`, '');
 export const DOCUMENT_CITATION_RULE = 'Never cite a document you were not given.';
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. '
   + 'Name a question of the Q&A log only as "response <id>", with the id its row is shown by. '
