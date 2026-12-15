@@ -1218,7 +1218,7 @@ as written (#2311).
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
   the import. Sorting can keep entries before the last and ask about the rest. The sort (`src/backend/issuesListSorter.ts`)
   shows every point and finding in full: a call holds a part's own points and one share of the findings and earlier
-  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names. A
+  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names. Each reply row also carries a short title the model writes for the finding the point makes (empty when the point joins another finding); a row with neither a title nor a match is asked again like a point left out. The finding's body is the point's exact words. A
   call the service refuses as too long is asked again with a smaller share, then fewer points.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the

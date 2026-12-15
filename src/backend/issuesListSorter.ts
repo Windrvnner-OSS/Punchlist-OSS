@@ -1,6 +1,7 @@
 // Sorting the points of an issues list against the deal's findings and the list's earlier points (#1162, #1026, B11).
 // Every point and finding is shown in full. What does not fit one call goes in shares, each a call of its own beside
 // the part's own points; a point keeps the first "same" any share names.
+// An issues list's points also get a short title from the model (#1026).
 import { oneLine } from '../domain/whitespace';
 import { workstreamOf } from '../domain/workstreams';
 import { isTooLong, tokensOf, tooLong, TOO_LONG_ASK } from './limits';
@@ -24,6 +25,7 @@ type Deps = {
   workstreams: readonly string[];
   /** how the prompt names the findings and the points, when the points are not an issues list's */
   heads?: PromptHeads;
+  titled?: boolean;
   fast: string;
   /** what a call is sized to fill, and the most the service takes */
   budget: number;
@@ -71,19 +73,35 @@ const sameUnusable = (shown: Shown) => (text: string) => {
   return unshownIdsReason(text, [...shown.findings, ...places], named);
 };
 
-/** a point read from a reply: its title is its own text, never a model's wording (#1026) */
-function keepRow(sorted: Sorted, d: Deps, shown: Shown, row: SortedIssuePoint, k: number) {
-  // none of the firm's: left blank for a person, as a new finding's is (decisions)
-  const workstream = workstreamOf((row as { workstream?: unknown }).workstream, d.workstreams);
+/** Keep a usable reply row, preserving the first model title verbatim (#1215). */
+function keepRow(sorted: Sorted, d: Deps, shown: Shown, row: SortedIssuePoint, k: number): boolean {
+  const title = d.titled && typeof row.title === 'string' && row.title.trim() ? row.title : '';
   const same = sameOf(shown, row.same, k);
   const had = sorted.get(k);
+  // A point making its own finding needs a title. Leave incomplete rows for the existing partial-reply retry.
+  if (d.titled && !title && !same && !had) return false;
+  // none of the firm's: left blank for a person, as a new finding's is (decisions)
+  const workstream = workstreamOf(row.workstream, d.workstreams);
   if (!had) {
-    sorted.set(k, { title: d.points[k].text, workstream, ...(same ? { same } : {}) });
-    return;
+    sorted.set(k, { title, workstream, ...(same ? { same } : {}) });
+    return true;
   }
-  // a point asked about with several shares keeps its first title, workstream and "same"
+  // A later share can title a point an earlier share accepted on the strength of its match.
+  if (!had.title && title) had.title = title;
   if (!had.workstream && workstream) had.workstream = workstream;
   if (!had.same && same) had.same = same;
+  return true;
+}
+
+/** the points of `asked` that no usable row of a reply kept: asked again by the caller */
+function keepRows(sorted: Sorted, d: Deps, shown: Shown, rows: SortedIssuePoint[], asked: number[]) {
+  const left = new Set(asked);
+  for (const row of rows) {
+    const k = (int(row?.p) ?? 0) - 1;
+    if (!left.has(k)) continue;
+    if (keepRow(sorted, d, shown, row, k)) left.delete(k);
+  }
+  return left;
 }
 
 /** the sorter of an issues list: `sort(part, halves)` fills `sorted` for the part's points; false when some stay out */
@@ -95,13 +113,7 @@ export function issuesListSorter(d: Deps, sorted: Sorted, askSort: AskSort) {
     const shown = shownIn(mine, share);
     const prompt = issuesListSortPrompt(d, mine, share, asked);
     const rows = await askSort({ model: d.fast, prompt }, sameUnusable(shown));
-    const left = new Set(asked);
-    for (const row of rows) {
-      const k = (int(row?.p) ?? 0) - 1;
-      if (!left.has(k)) continue;
-      keepRow(sorted, d, shown, row, k);
-      left.delete(k);
-    }
+    const left = keepRows(sorted, d, shown, rows, asked);
     if (!left.size) return true;
     // a reply cut off, or one that left points out: those points are asked again, half as many at a time
     if (halves <= 0) return false;

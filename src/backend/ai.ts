@@ -3280,7 +3280,9 @@ export function nodeAi(o: AiOptions) {
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
-        const sort = issuesListSorter({ ...i, points, fast, budget, limit: inLimit(fast) }, sorted, askIssueSort);
+        const sort = issuesListSorter(
+          { ...i, points, fast, budget, limit: inLimit(fast), titled: true }, sorted, askIssueSort,
+        );
         if (!await allAsked(parts, (part) => sort(part, 3))) return incompleteIssuesList();
       } catch (e) { return failure(e, UNREAD_REPLY); }
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });

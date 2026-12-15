@@ -11,7 +11,7 @@ type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'preparation' | 'unusab
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
 type IssueArrayField = 'points';
 type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
-export type SortedIssuePoint = { p?: unknown; workstream?: unknown; same?: unknown };
+export type SortedIssuePoint = { p?: unknown; title?: unknown; workstream?: unknown; same?: unknown };
 
 function issueArray<Row>(
   reply: Record<string, unknown> | null | undefined, field: IssueArrayField,

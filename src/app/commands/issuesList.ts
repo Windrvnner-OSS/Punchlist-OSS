@@ -25,7 +25,8 @@ const Given = z.string().refine((value) => value.trim() !== '', 'Nothing written
 const Point = z.object({
   n: z.string().min(1).describe('The point\'s number in the list, as the list writes it'),
   text: Given.describe('The point\'s words'),
-  title: Given.describe('The title for the finding the point makes'),
+  title: z.string().refine((value) => value === '' || value.trim() !== '', 'Nothing written')
+    .describe('The title for the finding the point makes, empty when it joins another'),
   workstream: z.string().describe('The workstream for the finding the point makes'),
   join: FindingId.optional().describe('An existing finding that the point goes on, instead of making a new one'),
   after: z.number().int().nonnegative().optional()
@@ -143,6 +144,8 @@ function planPoint(
     return;
   }
 
+  // The sorter can omit the title for a match, which may have been overridden during review.
+  if (!point.title) return fail(rejected(`Point ${point.n} needs a title to make a finding`));
   // Offset by list position so newest-first display preserves the list's order.
   const at = new Date(Date.parse(ctx.at) - position).toISOString();
   const made = pointId(state, dealId, mark, work.findings);
