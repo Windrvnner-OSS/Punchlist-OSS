@@ -6,7 +6,7 @@ import type { Deal, Source } from '../../domain/model';
 import { namesMatch } from '../../domain/names';
 import type { KeyInformationResult } from '../../ports';
 import { LOOKUP_NOTES } from '../keyInformationStatus';
-import { headerFill, partyLine, replaceTopic } from './dealMemory';
+import { applyMemoryChanges, headerFill, partyLine, replaceTopic } from './dealMemory';
 
 type Proposal = KeyInformationResult['parties'][number];
 
@@ -75,12 +75,7 @@ function addParties(deal: Deal, parties: Proposal[]) {
 
 export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const { next, skipped } = addParties(deal, reply.parties);
-  let memory = next.memory;
-  for (const { topic, text } of reply.changes) {
-    memory = text === null
-      ? memory.filter((entry) => entry.topic !== topic)
-      : replaceTopic(memory, topic, text);
-  }
+  const memory = applyMemoryChanges(next.memory, reply.changes);
   const notes = [...skipped, ...reply.notes];
   const error = notes.length ? LOOKUP_NOTES + notes.join('; ') : '';
   return { memory, counterparty: next.counterparty, target: next.target, error };

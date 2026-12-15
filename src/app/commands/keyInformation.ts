@@ -7,6 +7,7 @@ import { recordFailure } from '../failureLog';
 import { settled } from '../settled';
 import type { State } from '../state';
 import { EditDeal } from './deals';
+import { memoryChangesInput } from './dealMemory';
 import { keyInformationMemory } from './keyInformationMemory';
 import { cutByStop } from '../../backend/stopped';
 
@@ -20,10 +21,7 @@ const lookupReply = z.object({
     sources: z.array(Source).describe('The documents and quotes the party was found in'),
     reason: z.string().optional().describe('Why the party was kept or left out'),
   })).describe('The deal parties the lookup found'),
-  changes: z.array(z.object({
-    topic: z.string().min(1).describe('The changed memory topic'),
-    text: z.string().nullable().describe('The full topic text or null when deleted'),
-  })).describe('Changes to the deal memory topics'),
+  changes: memoryChangesInput,
   notes: z.array(z.string()).describe('Notes from the lookup'),
 });
 

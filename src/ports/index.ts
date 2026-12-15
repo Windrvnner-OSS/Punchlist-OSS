@@ -91,6 +91,8 @@ export interface AiService extends AiRuns {
      * conversation (domain/pastedQuestions.ts): the app adds them to the Q&A log once the answer is good.
      */
     questions?: string[];
+    memory?: MemoryChange[];
+    memoryNotes?: string[];
   }>>;
   /**
    * Optional. The steps an answer still being worked on has taken so far (the `runId` it was asked with), for the

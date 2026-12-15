@@ -66,7 +66,7 @@ import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, recordLabel } from './recordLabel';
-import type { Services, SessionValue, Loaded, CheckSummary } from '../ports';
+import type { Services, SessionValue, Loaded, CheckSummary, MemoryChange } from '../ports';
 import {
   ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
@@ -78,11 +78,12 @@ import { keepUnseen } from './recovered';
 import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { protectedImports } from './commands/importQuestions';
+import { ApplyAgentMemory } from './commands/dealMemory';
 import { ConversationThreads } from './storeConversations';
 import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
-import { runCheck } from './actions/checkEverything';
+import { applyCheckMemory, runCheck } from './actions/checkEverything';
 import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
@@ -920,14 +921,21 @@ export class Store {
     this.toast(`Not updated: ${failureText(error)}`, 'warn');
   }
 
+  writeAgentMemory(dealId: string, changes: MemoryChange[], admit: DispatchOptions['admit']) {
+    return this.tryReply(ApplyAgentMemory, { dealId, changes }, { keep: false, admit });
+  }
+
   /**
    * One try at writing a kept reply. A reply planned against a question that another PC changed in the moment before it was
    * written (its change had reached the folder but not this Store) is planned again against the question as it now
    * stands,
    * as long as reading it again finds it moved: each refusal then means another PC's change really arrived.
    */
-  private async tryReply(cmd: Command<any>, input: unknown, o: { keep: boolean; again?: Failure['kind'] }): Promise<Result<{ opId: string }>> {
-    const opts = { quiet: true, system: true, ...(o.keep ? { keep: true, idempotencyKey: replyKey(input), again: o.again } : {}) };
+  private async tryReply(
+    cmd: Command<any>, input: unknown, o: { keep: boolean; again?: Failure['kind']; admit?: DispatchOptions['admit'] },
+  ): Promise<Result<CommandReceipt>> {
+    const opts = { quiet: true, system: true, admit: o.admit,
+      ...(o.keep ? { keep: true, idempotencyKey: replyKey(input), again: o.again } : {}) };
     // a record this Store does not hold (after a restart, its deal not loaded yet) is read first: a read that
     // fails is no
     // reason to take it as deleted, which would end the reply with nothing written
@@ -1945,12 +1953,13 @@ export class Store {
    * longer stand come back marked, and new findings arrive as they do from the first pass. One check a deal at a time.
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
+    const person = this.get().user?.name;
     const run = runCheck(this, { dealId, deep, onlyLeft });
     if (!run.ok) return;
     const result = await run.value;
     // #2009: only a check its stop ended is stopped; a provider failure that lands as the stop fires is told
     if (endedByStop(result)) this.checkStopped(dealId);
-    else this.checkEnded(dealId, result);
+    else this.checkEnded(dealId, await applyCheckMemory(this, dealId, result, person));
   }
   /**
    * #2009: a check whose request (or the host) stopped did not fail: the deal is free again, its last check record

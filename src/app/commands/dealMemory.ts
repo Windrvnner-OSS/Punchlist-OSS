@@ -6,11 +6,16 @@ import {
 import { DealId, type Deal } from '../../domain/model';
 import { namesMatch } from '../../domain/names';
 import { fail, invalid, notFound } from '../../domain/result';
+import type { MemoryChange } from '../../ports';
 import { define, type PlanCtx } from '../command';
 import type { State } from '../state';
 import { EditDeal } from './deals';
 
 const dealId = DealId.describe('The deal whose memory changes');
+export const memoryChangesInput = z.array(z.object({
+  topic: z.string().min(1).describe('The changed memory topic'),
+  text: z.string().nullable().describe('The full topic text or null when deleted'),
+})).describe('Changes to the deal memory topics');
 const line = z.number().int().positive().describe('The line number shown by memory parties');
 const oneLine = z.string().regex(/^[^\r\n]*$/, 'Enter a single line');
 const party = z.object({
@@ -46,6 +51,30 @@ export function replaceTopic(old: Deal['memory'], topic: string, text: string): 
   else memory[index] = { topic, text };
   return memory;
 }
+
+/** Apply an agent's changed files to the topics present at write time (#1739). */
+export function applyMemoryChanges(before: Deal['memory'], changes: MemoryChange[]): Deal['memory'] {
+  let memory = before;
+  for (const { topic, text } of changes) {
+    memory = text === null
+      ? memory.filter((entry) => entry.topic !== topic)
+      : replaceTopic(memory, topic, text);
+  }
+  return memory;
+}
+
+export const ApplyAgentMemory = define({
+  name: 'ApplyAgentMemory',
+  description: 'Apply an agent’s changed topics to the current deal memory',
+  confirms: false,
+  input: z.object({ dealId, changes: memoryChangesInput }),
+  targets: (_state, input) => [input.dealId],
+  plan(state, { dealId, changes }, ctx) {
+    const deal = state.deals[dealId];
+    if (!deal) return fail(notFound('Deal not found', dealId));
+    return EditDeal.plan(state, { dealId, memory: applyMemoryChanges(deal.memory, changes) }, ctx);
+  },
+});
 
 function writeTopic(state: State, deal: Deal, ctx: PlanCtx, topic: string, text: string, fields?: PartyFields) {
   const memory = replaceTopic(deal.memory, topic, text);

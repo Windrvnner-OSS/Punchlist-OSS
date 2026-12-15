@@ -27,7 +27,7 @@ import { SetDealMember } from './members';
 import { WriteFamilyLinks } from './familyLinks';
 
 import { ApplyKeyInformation, RequestKeyInformation } from './keyInformation';
-import { AddParties, EditMemory, EditParties, RemoveParties } from './dealMemory';
+import { AddParties, ApplyAgentMemory, EditMemory, EditParties, RemoveParties } from './dealMemory';
 
 export const COMMANDS = [
   CreateDeal, AddFolders, RemoveFolder, RestoreFolder, DeleteDeal, EditDeal, EditFinding, RecordIndexingProgress,
@@ -42,5 +42,5 @@ export const COMMANDS = [
   RestoreQaLogs,
   TakeFromQaLog, RestoreQuestionSnapshots,
   WriteFamilyLinks,
-  AddParties, EditMemory, EditParties, RemoveParties, ApplyKeyInformation, RequestKeyInformation,
+  AddParties, ApplyAgentMemory, EditMemory, EditParties, RemoveParties, ApplyKeyInformation, RequestKeyInformation,
 ];
