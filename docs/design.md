@@ -205,8 +205,8 @@ refused. Read the topic again before you retry.
   section holds, or names a section whose text changed since the lookup read it. None of the batch is written, and
   the lookup is not marked as run, so `look up` stays due. Text before the first `##` line is not shown to the
   model and is never changed. A heading is a line of `## ` and text. A `## ` line inside a code fence or an HTML
-  block is text, as a Markdown parser reads it. Section text that leaves a code fence open, or a change that would hide a
-  section, is refused.
+  block is text, as a Markdown parser reads it. Section text that leaves a code fence open, or a change that would
+  hide a section, is refused.
 - The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
   `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.
