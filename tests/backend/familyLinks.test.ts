@@ -229,6 +229,13 @@ it('counts two live renditions as one surviving linked version without saved ord
   expect(family.drafts.map(({ current }) => current)).toEqual([true, true, false]);
 });
 
+it('makes the sole surviving automatic version current when the selected draft is gone', () => {
+  const docs = [{ ...agreement, gone: true }, revision];
+  const [family] = families(docs, [read('a', 'auto', null, true)], [revisions('a', 'b')]);
+  expect(family).toMatchObject({ linked: false, chosen: false, selectedDocId: 'a', latestVersionId: 'b' });
+  expect(family.drafts.map(({ current }) => current)).toEqual([false, true]);
+});
+
 it.each([false, true])('describes a missing linked selection with stored versions set to %s', (stored) => {
   const links = [read('a', 'linked', 'spa', true), read('b', 'linked', 'spa')];
   const decisions = stored ? [revisions('a', 'b')] : undefined;

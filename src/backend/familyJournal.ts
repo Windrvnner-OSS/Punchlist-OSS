@@ -58,22 +58,28 @@ export type SharedFamilyScore = { model: string; score: number };
 
 export const familyKey = (input: readonly string[]) => sha256(JSON.stringify([...input].sort()));
 
-/** #1801: A saved order is a chain of older-before-newer links, so a version can never lead back to itself. */
+/** #1801: Remove versions with no remaining predecessors. A cycle prevents its versions from being removed. */
 function hasOrderCycle(order: readonly (readonly [string, string])[]): boolean {
   const after = new Map<string, string[]>();
-  for (const [older, newer] of order) after.set(older, [...after.get(older) ?? [], newer]);
-  const settled = new Set<string>();
-  const walking = new Set<string>();
-  const loops = (id: string): boolean => {
-    if (walking.has(id)) return true;
-    if (settled.has(id)) return false;
-    walking.add(id);
-    const looped = (after.get(id) ?? []).some(loops);
-    walking.delete(id);
-    settled.add(id);
-    return looped;
-  };
-  return [...after.keys()].some(loops);
+  const predecessors = new Map<string, number>();
+  for (const [older, newer] of order) {
+    const successors = after.get(older) ?? [];
+    successors.push(newer);
+    after.set(older, successors);
+    if (!predecessors.has(older)) predecessors.set(older, 0);
+    predecessors.set(newer, (predecessors.get(newer) ?? 0) + 1);
+  }
+  const ready = [...predecessors.keys()].filter((id) => predecessors.get(id) === 0);
+  while (ready.length) {
+    const id = ready.pop()!;
+    predecessors.delete(id);
+    for (const successor of after.get(id) ?? []) {
+      const remaining = predecessors.get(successor)! - 1;
+      predecessors.set(successor, remaining);
+      if (remaining === 0) ready.push(successor);
+    }
+  }
+  return predecessors.size > 0;
 }
 
 /** #1801: A saved order links two different versions of its family and never leads back to a version. */

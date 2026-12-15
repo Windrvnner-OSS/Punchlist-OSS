@@ -25,10 +25,12 @@ function isFamily(drafts: readonly FamilyDraft[]): boolean {
 
 /** #1801: Use checked order between live versions, including a sole survivor without order. */
 function currentAfterMissingSelection(family: Family): Family {
-  if (!family.linked) return family;
+  if (family.latestVersionId !== undefined) return family;
   const live = new Set(family.drafts.filter(({ gone }) => !gone).map(({ docId }) => docId));
   const liveVersions = family.versions?.filter(({ renditions }) => renditions.some((id) => live.has(id)));
-  const newest = newestAmong(liveVersions?.map(({ id }) => id) ?? [...live], family.order);
+  const liveIds = liveVersions?.map(({ id }) => id) ?? [...live];
+  if (!family.linked && liveIds.length !== 1) return family;
+  const newest = newestAmong(liveIds, family.order);
   if (newest === undefined) return family;
   const version = liveVersions?.find(({ id }) => id === newest);
   const current = new Set(version?.renditions ?? [newest]);

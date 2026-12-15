@@ -247,6 +247,15 @@ it('replays settled version order from the journal after the newest draft goes m
   expect(families(docs, [], parsed.families)[0].latestVersionId).toBe('b');
 });
 
+it('parses a saved order of 5,000 consecutive versions', () => {
+  const ids = Array.from({ length: 5000 }, (_, index) => `draft-${index}`);
+  const order = ids.slice(1).map((newer, index) => [ids[index], newer] as const);
+  const decision = { ...revisionDecision(...ids), order };
+  const outcome = storedOutcome(ids.map((docId) => ({ docId })));
+  const line = { ...outcome, families: [decision], v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' };
+  expect(parseFamilyLine(line)).toMatchObject({ families: [{ order }] });
+});
+
 it('rejects a saved order that leads back to a version', () => {
   const order = [['a', 'b'], ['b', 'a']] as const;
   const decision = { ...revisionDecision('a', 'b'), order } as const;
