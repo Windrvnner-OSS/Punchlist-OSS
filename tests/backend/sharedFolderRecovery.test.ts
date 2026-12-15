@@ -324,7 +324,7 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
       }
       replayRead.mockRestore();
     }
-  },
+  }, processTimeout,   // real files on a Windows runner: one run took 5072 ms against the 5000 ms default
 );
 
 it('requires flush proof if an exact target appears during a Windows pending retry', () => {

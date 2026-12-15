@@ -114,7 +114,9 @@ function readOpenAiText(
   });
 }
 
-const declinedReply = () => new Error(`${SERVICE} declined to answer this`);
+/** the provider's own refusal text is kept in the error when it gave one (decisions: No error is thrown away) */
+const declinedReply = (refusal?: string | null) =>
+  new Error(`${SERVICE} declined to answer this${refusal ? `: ${refusal}` : ''}`);
 
 /**
  * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
@@ -258,7 +260,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const declined = declinedReply;
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
@@ -323,7 +324,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     const said = parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join('');
     if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
-    if (parts.some((c) => c.type === 'refusal')) throw declined();
+    const refused = parts.find((c) => c.type === 'refusal');
+    if (refused) throw declinedReply(refused.refusal);
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
     // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
@@ -345,7 +347,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
     );
     const c = r.choices?.[0]; if (!c) throw new Error(`${SERVICE} sent no answer`);
-    if (c.message?.refusal || c.finish_reason === 'content_filter') throw declined();
+    if (c.message?.refusal || c.finish_reason === 'content_filter') throw declinedReply(c.message?.refusal);
     if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
     const calls = (c.message?.tool_calls ?? [])
       .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
@@ -528,7 +530,11 @@ type Responded = {
   incomplete_details?: { reason?: string } | null;
   error?: { message?: string; code?: string; diagnostic?: string } | null;
   output?: {
-    type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string;
+    type: string;
+    content?: { type: string; text?: string; refusal?: string }[];
+    call_id?: string;
+    name?: string;
+    arguments?: string;
   }[];
   usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
 };
