@@ -78,16 +78,15 @@ function keepRow(sorted: Sorted, d: Deps, shown: Shown, row: SortedIssuePoint, k
   const title = d.titled && typeof row.title === 'string' && row.title.trim() ? row.title : '';
   const same = sameOf(shown, row.same, k);
   const had = sorted.get(k);
-  // A point making its own finding needs a title. Leave incomplete rows for the existing partial-reply retry.
-  if (d.titled && !title && !same && !had) return false;
+  // Any point may end up making its own finding (a person can keep a match apart in the preview), so every point
+  // needs a title. A row without one is left for the existing partial-reply retry.
+  if (d.titled && !title && !had) return false;
   // none of the firm's: left blank for a person, as a new finding's is (decisions)
   const workstream = workstreamOf(row.workstream, d.workstreams);
   if (!had) {
     sorted.set(k, { title, workstream, ...(same ? { same } : {}) });
     return true;
   }
-  // A later share can title a point an earlier share accepted on the strength of its match.
-  if (!had.title && title) had.title = title;
   if (!had.workstream && workstream) had.workstream = workstream;
   if (!had.same && same) had.same = same;
   return true;

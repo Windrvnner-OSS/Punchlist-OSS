@@ -1248,7 +1248,7 @@ These decisions are built and wait to be confirmed:
 - Issues lists and advisor reports are read in full, joining every workbook range for direct reads (#1026, #2248).
   Each issues-list point retains its exact words, spacing and line breaks (#1059). Each report issue cites its place.
 - Decision: A finding made from an issues-list point has a short title the model writes and a body of the point's exact
-  words. The title is stored as the model gave it; a point that joins another finding needs no title (#1026).
+  words. The title is stored as the model gave it, and every point gets one, since a person can keep a match apart.
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides

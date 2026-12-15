@@ -300,8 +300,8 @@ export function issuesListPrompt(
 ): string {
   const titleField = titled ? ', "title": "…"' : '';
   const titleRule = titled
-    ? '"title": a short title, in plain words, for the issue the point raises. Never include a P number. '
-      + 'Use "" only when "same" names a finding or an earlier point, so this point joins it.\n'
+    ? '"title": a short title, in plain words, for the issue the point raises, for every point. '
+      + 'Never include a P number.\n'
     : '';
   return `${findingsHead}. ${ID_ON_MARKERS}\n${shown.length ? asRecords(shown) : '(none)'}\n\n`
     + `${pointsHead}:\n${asData(pointLines.join('\n'))}\n\n`
