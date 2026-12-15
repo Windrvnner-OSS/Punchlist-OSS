@@ -25,15 +25,20 @@ import { countWords, wordIndex } from '../../src/backend/wordIndex';
 import { tokens, fold, topWords } from '../../src/backend/words';
 import { StoreKeeper, fromStoreName, type WantedDoc } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { storable } from '../../src/backend/modelDocuments';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
-const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
+const opened = vi.hoisted(() => ({ openPdfsKept: 20, fileMB: 50 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get openPdfsKept() { return opened.openPdfsKept; } };
+  const limits = {
+    ...actual.control.limits,
+    get fileMB() { return opened.fileMB; },
+    get openPdfsKept() { return opened.openPdfsKept; },
+  };
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
@@ -2562,6 +2567,39 @@ it('indexes comments from converter-only Word files without adding them to the c
   const page = await office.docs.pageText('d1', record.docId, 'p. 1');
   expect(page).toContain('Terms.odt');
   expect(page).not.toContain('Convertiblemargin');
+}, processTimeout);
+
+it('keeps a readable document listed, with no failed send, after repeated size refusals, then sends it', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const bytes = pdf(`Readable text ${' '.repeat(1_048_576)}`);
+  put(vdr, 'Document 1.pdf', bytes);
+  // a service that prepares each file as the model connectors do before storing it
+  const service = Object.assign(new StandInService(), {
+    upload: async (file: { name: string; bytes: Uint8Array }) => {
+      await storable(file);
+      return StandInService.prototype.upload.call(service, file);
+    },
+  });
+  const office = pc(root, 'office', service);
+  await indexAll(office, vdr);
+  const [{ docId }] = office.docs.records('d1');
+  const onFailure = vi.fn();
+  opened.fileMB = 1;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await office.keeper.ensure(await office.docs.wanted('d1', [docId]), onFailure);
+    }
+    expect(onFailure).toHaveBeenCalledTimes(3);
+    const listed = val(await office.docs.list!('d1')).find((doc) => doc.docId === docId);
+    expect(listed?.state?.read.kind).toBe('read');
+    expect(listed?.unreadable).toBeUndefined();
+    expect(office.docs.records('d1')[0].failedSends).toBeUndefined();
+  } finally {
+    opened.fileMB = 50;
+  }
+  await office.keeper.ensure(await office.docs.wanted('d1', [docId]), onFailure);
+  expect(service.uploads).toBe(1);
 }, processTimeout);
 
 describe('a document the service rejects, or whose file cannot be opened, is marked unreadable (#1661)', () => {
