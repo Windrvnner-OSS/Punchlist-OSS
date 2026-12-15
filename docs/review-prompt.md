@@ -54,6 +54,9 @@ verdict, and no criteria in your own words.
 > - Command boundary: CLI parsing and output stay in `src/cli`; workflows run through the public catalog and Store.
 >   Confirm a script can execute each public operation without extra setup outside the documented path.
 > - Scope: name everything the diff does that the issue didn't ask for, at the top of the review.
+> - Test-set tuning: for every prompt the diff adds or changes (instructions, examples, schemas, field descriptions),
+>   compare it with the sample data room and any other test data. Nothing in it may come from them (company names, item
+>   numbers, topics, wording, examples), and it must read the same for any deal and any parties. A hit is a blocker.
 > - Simplicity: list every score, threshold, fallback, text normalization or guess the diff adds, with the decision
 >   that asks for it, and say what the simplest version of the stated need would be. `npm run check` lists the added
 >   lines that name a guess. If the diff does more, that is blocker 9 even when the issue asked for it.
