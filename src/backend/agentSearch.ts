@@ -275,14 +275,38 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
  */
 async function searchChat(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const earlier = run.question.earlier ?? [];
-  const ranked = rankRecords(earlier, asked.words, (message) => message.text, run.kit.recordWords);
+  const found = rankRecords(earlier, asked.words, (message) => message.text, run.kit.recordWords);
+  // a message longer than a page comes in parts, in order, so that each page can be sent; none of its text is cut off
+  const ranked = found.flatMap((message) => inParts(message, run.pages.chars));
   // as written, so that a pasted text can be recovered exactly
-  const line = (m: Earlier[number]) => `${m.role === 'me' ? 'Person' : 'Assistant'}: ${m.text}`;
+  const line = (m: ChatPart) => `${m.role === 'me' ? 'Person' : 'Assistant'}${m.label}: ${m.text}`;
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
   report.out.push(ranked.length
     ? listed('Earlier messages', 'chat', asked, shown, line)
     : noneFound('Earlier messages', 'no earlier message answers to these words', 0, 1));
   report.said.push(`${shown.items.length} earlier ${noun(shown.items.length, 'message')}`);
+}
+
+type ChatPart = Earlier[number] & { label: string };
+
+/** a message as one record, or as parts of at most `bytes` UTF-8 bytes each, cut between characters */
+function inParts(message: Earlier[number], bytes: number): ChatPart[] {
+  if (Buffer.byteLength(message.text) <= bytes) return [{ ...message, label: '' }];
+  const texts: string[] = [];
+  let part = '';
+  let used = 0;
+  for (const char of message.text) {
+    const size = Buffer.byteLength(char);
+    if (used + size > bytes) {
+      texts.push(part);
+      part = '';
+      used = 0;
+    }
+    part += char;
+    used += size;
+  }
+  texts.push(part);
+  return texts.map((text, i) => ({ ...message, text, label: ` (part ${i + 1} of ${texts.length})` }));
 }
 
 /** the deal's questions ranked by the query's words over their full rows, a page of them, each row in full */

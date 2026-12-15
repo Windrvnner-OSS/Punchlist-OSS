@@ -111,6 +111,19 @@ describe('searching the chat itself', () => {
     expect(result(s.turns, 3)).toContain('Page 2 of 2.');
   });
 
+  it('returns one huge matching message in parts, so each page can be sent and nothing is cut off', async () => {
+    const huge = Array.from({ length: 7_000 }, (_v, i) => `Step-in rights note #${i}.`).join(' ');
+    const history = [{ role: 'me' as const, text: huge }, { role: 'ai' as const, text: 'Noted.' }];
+    const s = setup(calls(seek('chat'), ...[2, 3, 4].map((n) => seek('chat', n))));
+    expectOk(await s.ai.answer(ask('What did we say about step-in?', history)));
+    const pages = [2, 3, 4, 5].map((n) => result(s.turns, n));
+    expect(pages[0]).toMatch(/Page 1 of [2-9]\./);
+    expect(pages[0]).toContain('(part 1 of ');
+    expect(Math.max(...pages.map((page) => page.length))).toBeLessThan(100_000);
+    expect(pages.join('')).toContain('Step-in rights note #0.');
+    expect(pages.join('')).toContain('Step-in rights note #6999.');
+  });
+
   it('is left out of a search of everything', async () => {
     const s = setup(calls(seek('all')));
     expectOk(await s.ai.answer(ask('What did we say about step-in?', chat())));
