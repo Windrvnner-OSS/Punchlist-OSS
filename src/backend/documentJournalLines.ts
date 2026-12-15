@@ -80,7 +80,7 @@ export function readLines(
       file.complete = whole;
       if (text !== null) file.hash.update(text);
     }
-    const replayText = text ?? remembered;
+    const replayText = text === null || whole ? text ?? remembered : withRemembered(text, remembered);
     if (typeof replayText !== 'string') continue;
     const kind = name.startsWith('docs-') ? 'docs' : name.startsWith('words-') ? 'words' : 'families';
     const source = kind + ':' + (patterns[kind].exec(name)?.[1] ?? name);
@@ -88,6 +88,16 @@ export function readLines(
   }
   const lines = seen.lines.sort((first, second) => compareLines(first.line, second.line));
   return { lines, rejected: seen.rejected, own, complete, completeReads };
+}
+
+/**
+ * A partial read of a listed file keeps the rows of its last complete read and adds any new complete rows (#2466).
+ * Journals only grow, so repeated rows are harmless.
+ */
+function withRemembered(text: string, remembered: string | undefined): string {
+  if (remembered === undefined || text.startsWith(remembered) || text === remembered) return text;
+  const wholeLines = text.slice(0, text.lastIndexOf('\n') + 1);
+  return remembered + wholeLines;
 }
 
 export function readJournalFile(shared: Pick<Folder, 'read'>, name: string): string | null {

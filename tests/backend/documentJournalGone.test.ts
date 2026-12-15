@@ -226,3 +226,27 @@ it('preserves word coverage during a search through an unreadable journal', asyn
   reader.built(deal);
   expect(reader.has(deal, original)).toBe(false);
 });
+
+it('keeps earlier word rows visible while a peer journal reads back truncated', () => {
+  const { shared, options } = fixture();
+  const words = `words-peer-${deal}-1.jsonl`;
+  const pages = countWords('Permit schedule.');
+  const peer = documentJournal({
+    shared, local: nodeFolder(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'peer-')))),
+    installId: 'peer', clock,
+  });
+  const publisher = wordIndex(peer);
+  const [first, second] = ids.slice(1);
+  publisher.add(deal, first, pages);
+  publisher.add(deal, second, pages);
+  const whole = shared.read(words) ?? '';
+  const reader = wordIndex(documentJournal({ shared, ...options }));
+  reader.built(deal);
+  expect(reader.has(deal, first)).toBe(true);
+  expect(reader.has(deal, second)).toBe(true);
+  const lines = whole.split('\n').filter(Boolean);
+  shared.write(words, `${lines[0]}\n${lines[1].slice(0, 20)}`);
+  reader.built(deal);
+  expect(reader.has(deal, first)).toBe(true);
+  expect(reader.has(deal, second)).toBe(true);
+});
