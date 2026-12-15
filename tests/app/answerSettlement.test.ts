@@ -197,7 +197,10 @@ test.each(['gap', 'finding'] as const)('a repeated answer is judged against a ch
   expect(judged[3]).toContain(changed);
 });
 
-const subject = { gap: `checklist item "${text}"`, finding: `issue "${title}"` };
+const asked = {
+  gap: `Has this been provided in full: ${text}, ${need}`,
+  finding: `Does the answer fully resolve this issue: ${title}. ${detail}`,
+};
 
 test.each([
   ['gap', 'no'], ['gap', 'partly'], ['gap', 'yes'], ['finding', 'no'], ['finding', 'partly'], ['finding', 'yes'],
@@ -206,7 +209,7 @@ test.each([
   store.services.ai.addresses = async () => ok({ verdict, why: 'Only a claim, no document.' });
   await respond();
   await store.quiesce();
-  const expected = `Question 1, Project Recovery fixture: for ${subject[target]}, the answer "${answer}" was judged `
+  const expected = `Question 1, Project Recovery fixture: asked "${asked[target]}", the answer "${answer}" was judged `
     + `"${verdict}": Only a claim, no document.`;
   expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([expected]);
   expect(store.get().ui.toasts.filter(({ kept }) => kept).map(({ text }) => text)).toEqual([expected]);
@@ -218,7 +221,7 @@ test.each(['no', 'yes'] as const)('a "%s" verdict with a blank reason is kept as
   await respond();
   await store.quiesce();
   expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([
-    `Question 1, Project Recovery fixture: for ${subject.gap}, the answer "${answer}" was judged "${verdict}": `
+    `Question 1, Project Recovery fixture: asked "${asked.gap}", the answer "${answer}" was judged "${verdict}": `
     + 'no reason given',
   ]);
 });
@@ -236,7 +239,7 @@ test('a failed judgment keeps no verdict, and a superseded one keeps the answer 
   release.resolve();
   await store.quiesce();
   expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([
-    `Question 1, Project Recovery fixture: for ${subject.gap}, the answer "${answer}" was judged "no": Stale verdict`,
+    `Question 1, Project Recovery fixture: asked "${asked.gap}", the answer "${answer}" was judged "no": Stale verdict`,
   ]);
 });
 
@@ -259,4 +262,25 @@ test('forty judged answers keep forty distinct verdicts', async () => {
   }
   await store.quiesce();
   expect(new Set(readKeptNotices(store.services.local).map(({ text }) => text)).size).toBe(40);
+});
+
+test.each(['gap', 'finding'] as const)('an answer judged against changed %s wording keeps both', async (target) => {
+  const { store, id, dealId, respond } = await fixture(target);
+  store.services.ai.addresses = async () => ok({ verdict: 'no', why: 'Not provided.' });
+  await respond();
+  await store.quiesce();
+  const changed = 'Coverage for the new site';
+  if (target === 'gap') {
+    store.services.ai.checklist = async () => ok([{ id, text, need: changed, result: 'gap', docs: [] }]);
+  } else {
+    resultValue(await store.dispatch(EditFinding, {
+      dealId, findingId: id, title, workstream: 'Insurance', body: [changed],
+    }));
+  }
+  await respond('Pending');
+  await store.quiesce();
+  await respond();
+  await store.quiesce();
+  const kept = readKeptNotices(store.services.local).map(({ text: notice }) => notice);
+  expect(kept.filter((notice) => notice.includes(`"${answer}"`))).toHaveLength(2);
 });
