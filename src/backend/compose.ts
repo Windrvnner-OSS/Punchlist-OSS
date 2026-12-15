@@ -84,7 +84,7 @@ export interface BackendOptions {
 
 export interface Backend {
   repo: Repository;
-  ai: AiService & Pick<ReturnType<typeof nodeAi>, 'usage'>;
+  ai: AiService & Pick<ReturnType<typeof nodeAi>, 'usage' | 'retainMemory'>;
   onBackgroundMemory?(apply: NonNullable<AiOptions['applyBackgroundMemory']>): void;
   docs: DocumentService;
   /** spreadsheets in and out, through LibreOffice (the converter) */

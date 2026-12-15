@@ -79,3 +79,19 @@ it.each(['check agent', 'document batch'] as const)('retries memory from a %s th
     await handoff.retryBackgroundMemory(dealId);
     expect(saved).toEqual(memory);
   });
+
+it('keeps memory a command could not save until the deal accepts it', async () => {
+  const saved: MemoryChange[] = [];
+  let refuse = true;
+  const handoff = checkRoundMemory(async () => [], async () => undefined, async (_dealId, result) => {
+    if (refuse) return false;
+    saved.push(...result.memory ?? []);
+    return true;
+  });
+  handoff.retainMemory('d1', { memory: [{ topic, text: current }] });
+  await handoff.retryBackgroundMemory('d1');
+  expect(saved).toEqual([]);
+  refuse = false;
+  await handoff.retryBackgroundMemory('d1');
+  expect(saved).toEqual([{ topic, text: current }]);
+});

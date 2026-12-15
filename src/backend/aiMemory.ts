@@ -268,6 +268,14 @@ function checkMemoryHandoff(
     }
   }
 
+  /** Keep acknowledged edits whose save was refused; `looseEnds` retries them once the deal accepts writes. */
+  function retainMemory(dealId: string, result: CheckMemoryResult) {
+    if (!applyBackgroundMemory || !result.memory?.length) return;
+    const queue = pending.get(dealId) ?? [];
+    queue.push(result);
+    pending.set(dealId, queue);
+  }
+
   async function saveBackgroundMemory(dealId: string, result: CheckMemoryResult) {
     if (!applyBackgroundMemory || (!result.memory?.length && !result.memoryNotes?.length)) return;
     const queue = pending.get(dealId) ?? [];
@@ -311,7 +319,7 @@ function checkMemoryHandoff(
     };
   }
 
-  return { withForegroundCheck, finishRound, saveBackgroundMemory, retryBackgroundMemory };
+  return { withForegroundCheck, finishRound, saveBackgroundMemory, retainMemory, retryBackgroundMemory };
 }
 
 async function withInterruptedCheckMemory(

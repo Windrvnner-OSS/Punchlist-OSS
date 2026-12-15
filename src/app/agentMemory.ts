@@ -11,6 +11,14 @@ import type { Store } from './store';
 export type AgentMemory = AgentMemoryChanges;
 export type { AppliedAgentMemory };
 
+type RefusedMemory = (dealId: string, changes: AgentMemoryChanges) => void;
+const refusedMemory = new WeakMap<Store, RefusedMemory>();
+
+/** The host hands every refused memory save to its retry queue, whichever command made the edits. */
+export function retainRefusedMemory(store: Store, retain: RefusedMemory) {
+  refusedMemory.set(store, retain);
+}
+
 export async function applyAgentMemory(
   store: Store, dealId: string, { memory, memoryNotes }: AgentMemory, person: string | undefined,
 ): Promise<Result<AppliedAgentMemory>> {
@@ -21,6 +29,7 @@ export async function applyAgentMemory(
   const saved = await settled(() => store.writeAgentMemory(dealId, memory, admit));
   if (!saved.ok) {
     releaseCheckMemory(memory);
+    refusedMemory.get(store)?.(dealId, { memory, memoryNotes });
     return saved;
   }
   const { opId, unchanged } = saved.value;

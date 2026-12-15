@@ -6203,6 +6203,8 @@ export function nodeAi(o: AiOptions) {
         await Promise.allSettled(run);
       }
     },
+    /** A command's refused memory save joins the same retry queue as a background one (`looseEnds`). */
+    retainMemory: checkMemory.retainMemory,
     /** This PC has finished indexing the deal's documents, so it can take over a round left on them (`looseEnds`). */
     indexedHere(dealId: string) { indexed.add(dealId); },
     /** Start looking out for loose ends on this PC's deals (see `looseEnds`): the shell, and the backend put together for tests, call this once the app is open. */

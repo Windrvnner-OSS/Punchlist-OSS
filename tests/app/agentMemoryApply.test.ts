@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { retainRefusedMemory } from '../../src/app/agentMemory';
 import { EditMemory } from '../../src/app/commands/dealMemory';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { render } from '../../src/cli/output';
@@ -152,4 +153,23 @@ test.each([
   const { undoOpId } = asked.error.memoryNote;
   expect(await dispatch({ name: 'Undo', input: { opId: undoOpId } })).toMatchObject({ ok: true });
   expect(store.get().deals[dealId].memory).toEqual(before.memory);
+});
+
+test.each(['Chat', 'CheckEverything'])('%s hands memory its save refused to the retry queue', async (name) => {
+  const { store } = make({ ai: { answer: async () => ok({
+    text: 'The lease runs for ten years.', sources: [], memory: [{ topic: 'Lease', text: 'Ten years' }],
+  }) } });
+  store.services.ai.checkAll = async () => ok({
+    at: null, checklistItems: 1, itemsInRound: 1, findingsInRound: 0, toReassess: 0, newFindings: 0,
+    sample: null, offerDeep: false, memory: [{ topic: 'Lease', text: 'Ten years' }],
+  });
+  const dealId = await deal(store);
+  const retained = vi.fn();
+  retainRefusedMemory(store, retained);
+  vi.spyOn(store, 'writeAgentMemory').mockResolvedValue(fail({ kind: 'failed', message: 'Storage is full.' }));
+  const input = name === 'Chat' ? { dealId, message: 'What is the lease term?' } : { dealId };
+  await createCatalogSession(store).dispatch({ name, input } as never);
+  expect(retained).toHaveBeenCalledWith(dealId, expect.objectContaining({
+    memory: [{ topic: 'Lease', text: 'Ten years' }],
+  }));
 });
