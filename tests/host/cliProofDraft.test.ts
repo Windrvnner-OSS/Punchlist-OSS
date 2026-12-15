@@ -11,6 +11,7 @@ import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { ok, resultValue } from '../../src/domain/result';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { recoveryApp, recoveryDeal } from '../app/recoveryKit';
+import { draftProofTimeout } from '../deadlines';
 import { auditScale } from '../fixtures/auditScale';
 import { deferred } from '../fixtures/deferred';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -96,7 +97,7 @@ office('Draft All writes only the eligible questions in a mixed portfolio', asyn
     .toEqual(eligible.map(({ id }) => ({ id, text: citedResponse })));
   const untouched = (row: Question) => row.id !== first.id && !drafted.has(row.id);
   expect(after.filter(untouched)).toEqual(before.filter(untouched));
-}, 180_000);
+}, draftProofTimeout);
 
 office('Stop Draft All leaves the unreached questions untouched', async () => {
   const home = path.join(root, 'stop');
