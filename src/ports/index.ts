@@ -29,6 +29,8 @@ export type { Loaded } from './loaded';
 export type { CheckSummary, UnreadFolder } from './checkSummary';
 
 export type { Recovered, Repository, SyncState } from './repository';
+export type { SectionOperation, ShownSection } from './sectionOperations';
+import type { SectionOperation, ShownSection } from './sectionOperations';
 
 /** a point `AiService.phrase` puts as a question: a checklist gap or an open finding, by its record id (#1162) */
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
@@ -39,7 +41,9 @@ type RankedDocument = { docId: string; name: string; folder: string; rank: numbe
 export type KeyInformationResult = {
   sent: number;
   parties: { role: string; name: string; sources: Source[]; reason?: string }[];
-  details: string;
+  operations: SectionOperation[];
+  /** Operations the reply named wrongly (for example a section it was not shown); kept so none is dropped silently. */
+  refused?: string[];
 };
 
 type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
@@ -107,7 +111,7 @@ export interface AiService extends AiRuns {
    */
   stop?(runId: string): Promise<Result<boolean>>;
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
-  keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
+  keyInformation?(input: { dealId: string; shown: ShownSection[] }): Promise<Result<KeyInformationResult>>;
   draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<DraftReply>>;
   reassess(input: { dealId: string; findingId: string }): Promise<Result<ReassessedFinding>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */

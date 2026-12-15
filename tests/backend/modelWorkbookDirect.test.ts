@@ -80,17 +80,17 @@ it('finds the target in row 2,001 through key-information lookup', async () => {
         return {
           parties: [{ role: 'Target', name: target, sources: [{ doc: record.docId, sheet, cell: 'A2001',
             quote: target }] }],
-          details: '',
+          operations: [],
         };
       }
       if (round === 1 && call.prompt.includes('You may reply with just "ranges"')) {
         return { ranges: [request(sheet, 2001, 2001, 1, 1)] };
       }
-      return { parties: [], details: '' };
+      return { parties: [], operations: [] };
     },
   });
   await deal(repo);
-  expect(val(await ai.keyInformation!('d1')).parties).toMatchObject([
+  expect(val(await ai.keyInformation!({ dealId: 'd1', shown: [] })).parties).toMatchObject([
     { role: 'Target', name: target, sources: [{ docId: record.docId, loc: 'Deal terms!A2001' }] },
   ]);
 });

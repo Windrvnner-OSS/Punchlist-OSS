@@ -90,7 +90,7 @@ it('keeps existing counterparty input handling for edit deals', async ({ onTestF
 });
 
 it('looks up key information on the named deal even when its data room is empty', async ({ onTestFinished }) => {
-  const keyInformation = async () => ok({ sent: 0, parties: [], details: '' });
+  const keyInformation = async () => ok({ sent: 0, parties: [], operations: [] });
   const { go, out } = await memoryCli(onTestFinished, { ai: { keyInformation } });
   expect(await go('look', 'up', '--deal', 'Proseware', '--format', 'json')).toBe(0);
   expect(JSON.parse(out.at(-1)!)).toMatchObject({
@@ -100,7 +100,8 @@ it('looks up key information on the named deal even when its data room is empty'
 
 it('shows the lookup evidence and can undo both topics from one handle', async ({ onTestFinished }) => {
   const keyInformation = async () => ok({
-    sent: 1, details: 'The transaction is an acquisition.',
+    sent: 1,
+    operations: [{ action: 'add', heading: 'Transaction', text: 'The transaction is an acquisition.\n' }],
     parties: [
       { role: 'Target', name: 'Proseware', sources: [{ doc: 'Sale agreement.pdf', loc: 'p. 1', docId: 'sale' }] },
       { role: 'Sponsor', name: 'North-West', sources: [], reason: 'No verified source' },
@@ -115,8 +116,11 @@ it('shows the lookup evidence and can undo both topics from one handle', async (
   expect(undoHandle).toEqual(expect.any(String));
   expect(await go('memory', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toContain('- Target: Proseware — Sale agreement.pdf, p. 1');
+  expect(out.at(-1)).toContain('## Transaction');
   expect(out.at(-1)).toContain('The transaction is an acquisition.');
+  expect(await go('status', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toContain('Not added: Sponsor: North-West: No verified source');
+  expect(await go('memory', '--deal', dealId)).toBe(0);
   expect(await go('undo', undoHandle)).toBe(0);
   expect(await go('memory', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toContain('No memory topics.');

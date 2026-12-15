@@ -131,9 +131,11 @@ it('key information refuses a code issued in the document listing', async () => 
   const note = 'The approval is pending.';
   const fixture = setup((call, attempt) => {
     const code = fenced(`slide 1: ${note}`).exec(call.prompt)![1];
-    return { parties: [], details: attempt === 1 ? `[Document ${code}]` : note };
+    const text = attempt === 1 ? `[Document ${code}]` : note;
+    return { parties: [], operations: [{ action: 'add', heading: 'Approval', text }] };
   }, docs, { notes: async () => ok([{ slide: 1, text: note }]), agent: agentFinds(docs, [[deck]]) });
-  expect(val(await fixture.ai.keyInformation('d1')).details).toBe(note);
+  expect(val(await fixture.ai.keyInformation({ dealId: 'd1', shown: [] })).operations)
+    .toEqual([{ action: 'add', heading: 'Approval', text: note }]);
   expect(fixture.calls[1].prompt).toContain('not a name or a source');
 });
 

@@ -118,14 +118,14 @@ function chatTurn(c: Call) {
 /** Only the key-information proof's purchase agreement names a party. */
 function readKeyInformation(c: Call) {
   const agreement = listedDocs(c).find(({ name }) => /Purchase agreement\.pdf(?: \(\d+ pages\))?$/.test(name));
-  if (!agreement) return { parties: [], details: '' };
+  if (!agreement) return { parties: [], operations: [] };
   return {
     parties: [{
       role: 'Target',
       name: 'Proseware Holdings',
       sources: [quotedPage(agreement.id, 1, 'The target is Proseware Holdings.')],
     }],
-    details: '',
+    operations: [],
   };
 }
 

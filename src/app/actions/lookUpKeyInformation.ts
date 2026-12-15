@@ -12,7 +12,7 @@ import { storeMap } from '../storeMap';
 type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string };
 type LookupResult = Result<LookupOutcome>;
 const pending = storeMap<Promise<LookupResult>>();
-const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
+const emptyRoom = () => ok({ sent: 0, parties: [], operations: [], message: 'No documents to look up' });
 
 async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
   const { docs } = store.services;

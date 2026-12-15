@@ -1,6 +1,9 @@
 import type { Deal } from '../domain/model';
 import type { LocalStore } from '../ports';
 
+/** A lookup that finished but left something out says so under this label rather than as a failure (#1739). */
+export const LOOKUP_NOTES = 'Key information lookup notes: ';
+
 const failureKey = (dealId: string) => `key-information-write-failure:${dealId}`;
 
 /** A refused deal write cannot carry its own error. Keep that status on this PC until the lookup recovers. */
@@ -25,6 +28,7 @@ function localFailure(local: LocalStore, deal: Deal): string | undefined {
 export function keyInformationError(local: LocalStore, deal: Deal): string | null {
   const message = localFailure(local, deal) ?? deal.keyInfoError;
   if (!message) return null;
+  if (message.startsWith(LOOKUP_NOTES)) return message;
   const label = deal.keyInfoAt ? 'Key information lookup failed' : 'Key information not looked up';
   return `${label}: ${message}`;
 }

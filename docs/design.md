@@ -195,10 +195,20 @@ refused. Read the topic again before you retry.
 - Indexing does not start it, and it does not start the first check. A check run while a lookup is still running
   does not wait for it.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
-  for a listed party joins that line (`Sponsor / Buyer`) with its source; no written text is removed.
-- It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.
-  Each lookup's text starts with the line `<!-- Key information lookup -->`, so the reply's own headings are the only
-  headings. Identical sections are skipped.
+  for a listed party joins that line (`Sponsor / Buyer`) with its source.
+- It keeps deal information in `details` as `##` sections. The model is shown the current sections under handles and
+  answers with operations: add a section, replace its text, rename it, or remove it. The model names the sections.
+  Code applies the operations in order, and several may name one section: each follows it through the batch's
+  earlier renames and replacements, and none may name a section the batch removed. An exact repeat of a section
+  changes nothing. An operation is refused, with its reason, when it names a section that is missing, adds or
+  renames onto a heading that exists, holds a line that starts with `## `, names a heading that more than one
+  section holds, or names a section whose text changed since the lookup read it. None of the batch is written, and
+  the lookup is not marked as run, so `look up` stays due. Text before the first `##` line is not shown to the
+  model and is never changed. A heading is `##`, a space or tab and text. A `## ` line inside a code fence or an HTML
+  block is text, as a Markdown parser reads it. Section text that leaves a code fence open, or a change that would
+  hide a section, is refused.
+- The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
+  `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
