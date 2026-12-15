@@ -12,7 +12,7 @@ import type { Store } from './store';
 import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
-import { confirmQuiet, oweAfterRun, payOwed, recordDecline } from './autoRun';
+import { confirmQuiet, oweAfterRun, payOwed, recordDecline, recordRunChoice } from './autoRun';
 import { control } from '../control';
 import { handledFiles, type Folder } from '../domain/model';
 import { ok, type Failure } from '../domain/result';
@@ -142,11 +142,11 @@ async function followRun(
   }
 }
 
-/** A declined run is on the record from its start, so a host stopped before its end keeps it off (#1739). */
+/** A run's choice is on the record from its start, so a host stopped before its end follows it (#1739). */
 function markRunStart(store: Store, dealId: string, whom: Look, startedRun: boolean) {
   if (!startedRun) return;
   whom.startedRun = true;
-  if (whom.for.declined) recordDecline(store, dealId);
+  recordRunChoice(store, dealId, !!whom.for.declined);
 }
 
 /** the data room stopped answering: with its own words when it gave any */

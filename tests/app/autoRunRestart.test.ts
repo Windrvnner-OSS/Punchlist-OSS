@@ -104,6 +104,16 @@ describe('a run that is declined', () => {
     expect(d.calls).toEqual([]);
   });
 
+  it('is replaced by a later undeclined run that starts, so a host stopped in that run still owes it', async () => {
+    const d = await settledDeal();
+    await stuckRoom(d);
+    recordDecline(d.store, d.dealId);
+    void freshen(d.store, d.dealId, { byCommand: true });
+    await vi.waitFor(() => expect(d.record().declinedAt).toBeUndefined());
+    await startAndWait(d);
+    expect(d.calls).toEqual(['lookup', 'pass']);
+  });
+
   it('writes nothing when a declined command joins a look that has not started a run', async () => {
     const d = await settledDeal();
     d.store.services.docs = { ...d.store.services.docs, freshen: async () => ok('same' as const) };

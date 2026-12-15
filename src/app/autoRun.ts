@@ -87,6 +87,19 @@ export function recordDecline(store: AutoRunHost, dealId: string): void {
 }
 
 /**
+ * A run started: the record says whether it was declined, so the latest run's choice is what a host start finds. An
+ * undeclined run replaces the decline of an earlier one and leaves `seq` alone, as `recordDecline` does.
+ */
+export function recordRunChoice(store: AutoRunHost, dealId: string, declined: boolean): void {
+  if (declined) {
+    recordDecline(store, dealId);
+    return;
+  }
+  if (readRecord(store, dealId).declinedAt === undefined) return;
+  editRecord(store, dealId, (record) => ({ ...record, declinedAt: undefined }), true);
+}
+
+/**
  * At a host start every ready deal that is not declined owes the follow-up, so a run the app was closed in the middle
  * of is finished (#1739). A quiet owe stays quiet; a lookup that is done and the documents a check covered cost
  * nothing to pay again. A declined run, and a first index switched off, stay off.
