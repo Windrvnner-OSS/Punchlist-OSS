@@ -578,7 +578,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
-- North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
+- North uploads spreadsheets as the original file. An .xlsb is converted to .xlsx first, because North's supported
+  files list omits it (#1797).
 - Word tracked changes are fact, and clean drafts establish the deal's terms. A blackline is a reading and cannot
   settle an item or close a finding by itself. A control-file switch selects pipeline A or B (default A).
 - Comparison recognition and side pairing check document evidence. Own provenance requires verified original and

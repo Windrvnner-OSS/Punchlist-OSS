@@ -513,7 +513,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async upload(file) {
       if (o.transport) return o.transport.upload(file);
-      const { bytes, type } = await storable(file, o.convert, true);
+      const { bytes, type } = await storable(file, o.convert);
       let id: string;
       // the store keeps only the last part of a name, and the document id at its front must survive
       try { const named = await toFile(bytes, file.name.replace(/[\\/]/g, '_'), { type }); id = (await call((c) => c.files.upload({ file: named }))).id; } catch (e) { return failed(e, true); }

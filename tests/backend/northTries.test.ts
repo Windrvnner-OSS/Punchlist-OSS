@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { answer, json, MODELS, withoutCleanup } from './northKit';
-import { commentWorkbook } from './fixtures/commentWorkbook';
+import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 import { DROP_PHASES, dropReply, timedOutBody } from './fixtures/transportFailure';
 
 const setting = vi.hoisted(() => ({ busyTries: 3, dropTries: 2, processWait: 5 * 60_000 }));
@@ -344,23 +344,23 @@ describe('North inference transport', () => {
     ]);
   });
 
-  it('uploads a workbook as its unchanged grid with the cell comments after it', async () => {
-    const convert = Object.assign(async () => '', {
-      id: 'stand-in',
-      sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
-    });
+  it('uploads all bytes of a 2,000-row, 40-column workbook', async () => {
+    const grid = Array.from({ length: 2000 }, (_, row) => [
+      `Invoice ${row + 1}`,
+      ...Array.from({ length: 39 }, (_, column) => ((row + 1) * (column + 1) / 100).toFixed(2)),
+    ]);
+    const sheets = [{ name: 'Invoice ledger', grid }];
+    const bytes = modelWorkbookFixture(sheets);
+    const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
     const north = service(async (url, init) => {
       const request = new Request(url, init);
       expect(new URL(request.url).pathname).toBe('/api/v1/files');
       const file = (await request.formData()).get('file') as File;
-      expect(file).toMatchObject({ name: 'Model.xlsx.txt', type: 'text/plain' });
-      const [grid, comments] = (await file.text()).split('\n\nComments\n');
-      expect(grid).toBe('Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5');
-      expect(comments).toContain('Debt & Cash!A1 by Reviewer & Co: Legacy1');
-      expect(comments?.match(/Threadmarker\d+/g)).toEqual(['Threadmarker1', 'Threadmarker2']);
+      expect(file.name).toBe('Model.xlsx');
+      expect(Buffer.from(await file.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
       return json({ id: 'file_1', status: 'processed' });
     }, { convert });
-    await expect(north.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) })).resolves.toBe('file_1');
+    await expect(north.upload({ name: 'Model.xlsx', bytes })).resolves.toBe('file_1');
   });
 
   it.each([429, 503])('recovers after a single busy reply with status %i', async (status) => {
