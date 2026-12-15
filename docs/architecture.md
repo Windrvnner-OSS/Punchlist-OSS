@@ -786,8 +786,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   noted when it was given the file (`issuedFiles.ts`, `sourceReread.ts`), uploads it again and repeats once
   (`fileRecovery.ts`). The caller keeps the ids it was given; a later call holding them is answered 404 again and put
   back from the store's list without another upload. A kept conversation's later turn that sends no files and is
-  refused for a file the job attached earlier is ended as a lost conversation, and the caller carries on in a new one
-  that sends the documents again. A copy another PC uploaded is waited for (`ModelService.ready`) before its first use
+  refused for a file the job attached earlier, or a repeat that the conversation refuses for a file again, is ended as a
+  lost conversation: the files are in the store again and the caller carries on in a new conversation with its
+  transcript, where the model asks for a document by id again as it does after any compaction. A copy another PC uploaded is waited for (`ModelService.ready`) before its first use
   here, and one the service rejected is replaced.
   Inline routes cache documents locally.
 

@@ -138,6 +138,22 @@ describe('a file North no longer holds is uploaded again', () => {
       .toBe(true);
   }));
 
+  it('a conversation that still refuses the repeat for a file is ended, as the service no longer has it', () =>
+    inJobFiles(async () => {
+      const { north, keeper, svc } = await setUp();
+      const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
+      const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+      lose(north, old);
+      north.faults.push(
+        { path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'First refusal.' },
+        { path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'It holds a file that is gone.' },
+      );
+      const error = await svc.converse!({ model: 'fast', prompt: 'q', files: [old], conversation: first.conversation })
+        .catch((e: Error) => e);
+      expect(error).toMatchObject({ code: 'gone' });
+      expect(errorText(error)).toContain('It holds a file that is gone.');
+    }));
+
   it('a local read error of a source does not take the place of the service\'s refusal', async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);

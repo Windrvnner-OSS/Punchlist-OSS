@@ -407,6 +407,19 @@ describe('a copy another PC uploaded is used only once the service has processed
     expect(notes.some(({ text }) => text.includes('second lookup failed'))).toBe(true);
   }));
 
+  it('is not asked about for a document this call will not send', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    const waited: string[] = [];
+    svc.ready = async (fileId) => { waited.push(fileId); throw new Error('lookup failed'); };
+    const missing = [{ docId: id(1), reason: 'Left this PC.' }];
+    const gone = { ...doc(1), confirm: async () => ({ present: [], missing }) };
+    const ids = await keeper.ensure([gone, doc(2)], undefined, undefined, undefined, () => {});
+    expect(ids[id(1)]).toBeUndefined();
+    expect(ids[id(2)]).toBeDefined();
+    expect(waited).toEqual([]);
+  }));
+
   it('is not asked about for a file this keeper uploaded', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
     const waited: string[] = [];

@@ -296,17 +296,17 @@ export class StoreKeeper {
       if (excluded && !eligible.length) return {};
       for (const doc of eligible) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
-      await this.settlePeerCopies(eligible, model);
       const present = await presentWanted(eligible,
         (doc) => !doc.confirmAtDispatch || !this.kept.has(this.key(doc)), missing);
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(this.key(doc))).map((doc) => doc.docId));
+      await this.settlePeerCopies(present, model);        // only the documents this call will send, as confirmed above
       const want = new Map(present.map((d) => [d.docId, d]));
       const keep = new Set(present.map((doc) => this.key(doc)));
       const short = () => [...want.values()].filter((d) => !this.kept.has(this.key(d)));
       if (short().length && this.kept.size + short().length > this.limit) {
         // Before anything is taken out, be sure of what is there.
         await this.look(model);
-        await this.settlePeerCopies(eligible, model);          // a copy that look adopted is checked like any other
+        await this.settlePeerCopies([...want.values()], model);  // a copy that look adopted is checked like any other
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep, model);
       }
