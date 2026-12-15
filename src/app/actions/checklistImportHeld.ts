@@ -15,7 +15,7 @@ const positionList = (description: string) => z.array(z.number()).optional().des
 const HeldApplyInput = z.strictObject({
   previewHandle,
   remove: positionList('The previewed item positions to leave out'),
-  useReword: positionList('The previewed item positions to bring in with the suggested wording'),
+  useReword: positionList('The previewed item positions to bring in with their suggested wording or split'),
 });
 
 export function hostedChecklistImportInput(name: string) {

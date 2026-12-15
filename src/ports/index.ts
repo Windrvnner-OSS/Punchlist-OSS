@@ -4,6 +4,7 @@
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { ChecklistRewording } from '../domain/checklistImport';
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { CheckSummary } from './checkSummary';
@@ -149,11 +150,10 @@ export interface AiService extends AiRuns {
    */
   layout?(input: { fileName: string; bytes: Uint8Array; sheets: SheetPreview[]; fields: string[] }): Promise<Result<{ sheet: string; headerRow: number; fields: Record<string, string> }>>;
   /**
-   * Optional. Clearer wording for checklist items that are unclear, as a checklist is brought in. `at` is the item's
-   * place in `items`; an item that reads well is left out. Proposals only: each is shown beside its wording and used
-   * only if a person checks it. No model is named: this is the fast model's job.
+   * Optional. Proposes clearer wording or an ordered split for checklist items during import review.
+   * `at` is the item's place in `items`. No model is named: this is the fast model's job.
    */
-  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string }[]>>;
+  reword?(input: { items: string[] }): Promise<Result<ChecklistRewording[]>>;
   /**
    * Optional. Which of the firm's `workstreams` each checklist item belongs to, as a checklist is brought in. `at` is
    * the item's place in `items`, and `workstream` a name from the list in its own spelling; an item the model could not

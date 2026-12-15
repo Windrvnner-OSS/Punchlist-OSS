@@ -1204,7 +1204,10 @@ as written (#2311).
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. A .csv log is never written: `saveCsvAsWorkbook`
   (`src/backend/qaLogs.ts`) makes the update on the CSV's cells in memory, writes them with the Excel export, checks
-  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). The save
+  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). An .xls or
+  .xlsb log goes the same way in `saveLegacyAsWorkbook`: LibreOffice re-exports the whole workbook as .xlsx
+  (`previewWorkbook`), the direct Excel writer makes the update on it (so a formula cell is never written), and the
+  same read-back compares cell text only. The save
   result names the file, and `finishLogWrite` relinks the deal's log with `MoveQaLogFile` before recording the update.
   Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.
@@ -1231,7 +1234,8 @@ as written (#2311).
   It reads request and group cells as written without a model, counts padding as skipped without listing it
   as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
-  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The model can
+  propose a split during review, and apply expands a split taken with `--use-reword` into its parts. The same
   review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
   `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
   Apply uses the same reviewed rows through `--preview-handle`. A typed rejection for a choice outside the held
@@ -1243,7 +1247,9 @@ as written (#2311).
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
   the import. Sorting can keep entries before the last and ask about the rest. The sort (`src/backend/issuesListSorter.ts`)
   shows every point and finding in full: a call holds a part's own points and one share of the findings and earlier
-  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names. A
+  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names.
+  Each reply row also carries a short title the model writes for the finding the point makes; a row without one is
+  asked again like a point left out. The finding's body is the point's exact words. A
   call the service refuses as too long is asked again with a smaller share, then fewer points.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the

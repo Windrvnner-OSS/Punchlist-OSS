@@ -52,13 +52,30 @@ export function backingLabel(scope: 'full' | 'partial'): string {
     : 'Latest known — partial comparison, no clean later draft';
 }
 
+function currentClue(family: Family, handle: (id: string) => string): string {
+  if (family.chosen) return `Current chosen: ${handle(family.selectedDocId!)}`;
+  const missingNewest = family.versions?.some(({ id }) => id === family.missingLatestVersionId);
+  const missingLinkedChoice = family.linked && family.drafts.some(({ docId, gone }) =>
+    docId === family.selectedDocId && gone);
+  if (missingLinkedChoice) {
+    return 'Current version is the most recent remaining draft; the chosen draft is no longer in the room.';
+  }
+  if (missingNewest) {
+    return 'Current version is the next newest by evidence; the newest draft is no longer in the room.';
+  }
+  return 'Current version is newest by evidence.';
+}
+
 function latestClues(family: Family, handle: (id: string) => string): string[] {
   const latest = latestFamilyVersion(family);
-  if (!latest) return [];
+  if (!latest) {
+    const linkedFallback = family.linked && !family.chosen && family.drafts.some(({ current }) => current);
+    return linkedFallback ? [currentClue(family, handle)] : [];
+  }
   const current = latest.renditions.map(handle).join(', ');
   const complete = family.versions?.find(({ id }) => id === family.lastCompleteVersionId);
   return [
-    family.chosen ? `Current chosen: ${handle(family.selectedDocId!)}` : 'Current version is newest by evidence.',
+    currentClue(family, handle),
     `Current renditions: ${current}`,
     ...(latest.backing ? [
       backingLabel(latest.backing.scope), `Last complete: ${complete?.renditions.map(handle).join(', ') ?? 'unknown'}`,
@@ -82,11 +99,12 @@ function draftClues(draft: FamilyDraft, record?: DocRecord, room = 'Attachments'
   return clues;
 }
 
-function missingDraft(draft: FamilyDraft, selected: string | null): string {
+function missingDraft(draft: FamilyDraft, selected: string | null, hasCurrent: boolean): string {
   if (!draft.gone) return '';
   if (draft.docId === selected) {
     return `the current draft ${draft.name} is no longer in the room; `
-      + 'work out the most recent of the drafts that remain';
+      + (hasCurrent ? 'the most recent remaining draft is current'
+        : 'work out the most recent of the drafts that remain');
   }
   return `${draft.name} was in this family and is no longer in the room`;
 }
@@ -113,7 +131,9 @@ function draftEntry(
   const path = record ? shownPath(record, room ?? 'Attachments') : draft.path;
   const chosen = family.chosen && draft.docId === family.selectedDocId ? ' (current chosen)' : '';
   const lines = [`${path}${chosen}`];
-  const missing = missingDraft(draft, family.latestVersionId ? null : family.selectedDocId);
+  const hasCurrent = family.latestVersionId !== undefined
+    || (draft.docId === family.selectedDocId && family.drafts.some(({ current }) => current));
+  const missing = missingDraft(draft, family.selectedDocId, hasCurrent);
   if (missing) lines.push(`  ${missing}`);
   for (const { kind, text } of draftClues(draft, record, room)) lines.push(`  ${kind}: ${text}`);
   return asRecord(handle(draft.docId), lines.join('\n'));
@@ -124,8 +144,10 @@ function historyDrafts(family: Family) {
   const drafts = new Map(family.drafts.map((draft) => [draft.docId, draft]));
   return family.versions.flatMap((version) => {
     const members = version.renditions.map((id) => drafts.get(id)).filter((draft) => draft !== undefined);
-    const draft = members.find(({ docId }) => docId === family.selectedDocId)
-      ?? members.find(({ gone }) => !gone) ?? members[0];
+    // #1801: A missing chosen rendition shows its live sibling, and shows itself only when none is live.
+    const draft = members.find(({ docId, gone }) => docId === family.selectedDocId && !gone)
+      ?? members.find(({ gone }) => !gone)
+      ?? members.find(({ docId }) => docId === family.selectedDocId) ?? members[0];
     return draft ? [{
       draft,
       renditionIds: version.renditions,

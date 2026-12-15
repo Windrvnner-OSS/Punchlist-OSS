@@ -2,6 +2,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { listId, norm } from '../../src/domain/checklist';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import type { LineRead } from '../../src/domain/listRead';
@@ -83,6 +84,63 @@ it('uses the exact columns of a portfolio workbook after a model read fails', as
     expect(saved).toMatchObject({ file: file.name });
     expect(saved.items).toHaveLength(2_376);
     expect(Object.keys(store.get().firmList)).toEqual([saved.id]);
+  } finally {
+    store.closing();
+    await repo.close();
+  }
+});
+
+it('keeps preview positions while applying a split and removing or rewording later rows', async () => {
+  const { store, repo } = recoveryApp();
+  try {
+    await store.boot();
+    const source = ['  The report is complete and signed. ', 'Leave out', 'Coverage'];
+    const parts = ['The report is complete.', 'The report is signed.'];
+    const replacement = 'Coverage is in force.';
+    const rows = source.map((text) => ['Reports', 'Legal', text]);
+    store.services.ai.reword = async () => ok([{ at: 0, parts }, { at: 2, text: replacement }]);
+    const preview = resultValue(await ReviewChecklistImport.run(store, {
+      layer: 'broad', askReword: true, askSame: false, reading: { source: {
+        kind: 'file', file: 'checklist.csv', columns: ['Section', 'Subsection', 'Request'],
+        rows, mapping: { section: 0, subsection: 1, item: 2 },
+      } },
+    }));
+    expect(preview.review.items.map(({ text }) => text)).toEqual(source);
+    expect(preview.review.rewords[0]).toEqual({ at: 0, parts });
+    expect(preview.useReword).toEqual([]);
+    const input = { ...preview, items: preview.review.items, rewords: preview.review.rewords, remove: [1] };
+    resultValue(await ApplyChecklistImport.run(store, { ...input, useReword: [0, 2] }));
+    const saved = store.get().firmList[listId('broad', '')].items;
+    expect(saved.map(({ text }) => text)).toEqual([...parts, replacement]);
+    for (const item of saved.slice(0, 2)) {
+      expect(item).toEqual({ ...preview.review.items[0], text: item.text, was: source[0] });
+      expect(item.workstream).toBe('Legal');
+    }
+    expect(saved[2].was).toBe(source[2]);
+  } finally {
+    store.closing();
+    await repo.close();
+  }
+});
+
+it.each([
+  { parts: ['One part'] },
+  { parts: ['Valid', ' '] },
+  { parts: ['Valid', ' Coverage '] },
+  { parts: ['Valid', 'Another'], text: 'Mixed' },
+])('refuses invalid direct split wording %o', async (wording) => {
+  const { store, repo } = recoveryApp();
+  try {
+    await store.boot();
+    store.services.ai.readList = async () => ok({ lines: [{ n: 1, k: 'item' }] });
+    const preview = resultValue(await PreviewChecklistImport.run(store, {
+      layer: 'broad', text: 'Coverage', askSame: false, askReword: false,
+    }));
+    const result = await ApplyChecklistImport.run(store, {
+      ...preview, useReword: [0], rewords: [{ at: 0, ...wording }] as never,
+    });
+    expect(result.ok).toBe(false);
+    expect(store.get().firmList[listId('broad', '')]).toBeUndefined();
   } finally {
     store.closing();
     await repo.close();
