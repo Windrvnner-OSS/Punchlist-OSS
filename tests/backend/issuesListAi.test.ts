@@ -5,6 +5,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
 import { issuesListReplies } from '../../src/backend/issuesListReplies';
+import { control } from '../../src/control';
+import { failureLog } from '../../src/backend/failureLog';
 import { cutOff, tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
 const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
@@ -221,10 +223,29 @@ describe('reading an issues list', () => {
       points: sorter()(call).points.map((row) => row.p === 9 ? { ...row, title: undefined } : row),
     });
     const { r, s } = await read(stand(LIST, { sort }));
-    expect(r).toMatchObject({
-      ok: false, error: { cause: expect.stringContaining('Points of the list were left out') },
-    });
+    // the cause names the point with no title, apart from points left out, led by the provider and model as every
+    // tagged failure is; the reply row itself goes to the failure log, never into the cause
+    expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining('No title came back for point 9') } });
+    const cause = (r as { error: { cause: string } }).error.cause;
+    expect(cause).not.toContain('left out');
+    expect(cause).toContain(`${control.models.service} (fast)`);
     expect(s.calls.filter(isSort).slice(1).map(pointsAsked)).toEqual([[9], [9], [9]]);
+  });
+  it('keeps the last reply row of a point with no title in the failure log', async () => {
+    const log = failureLog(new Mem());
+    const sort = (call: Call) => ({
+      points: sorter()(call).points.map((row) => row.p === 9 ? { ...row, title: undefined } : row),
+    });
+    const s = setup(stand(LIST, { sort }), { d1: rec }, { shared: new Mem(), installId: 'pc', failures: log });
+    await ask(s);
+    const line = log.read().find(({ what }) => what === 'issues list title');
+    expect(line).toMatchObject({ id: 'd1', cause: expect.stringContaining('No title came back for point 9') });
+    expect(line?.reply).toContain('"p":9');
+  });
+  it('says points left out of the replies apart from points with no title', async () => {
+    const { r } = await read(stand(LIST, { sort: sorter({ skip: 9 }) }));
+    expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining('left out of the replies') } });
+    expect((r as { error: { cause: string } }).error.cause).not.toContain('No title came back');
   });
   it.each([{ retries: 0, tries: 1 }, { retries: 2, tries: 3 }])(
     'uses $tries attempts for an unusable sorting reply when retries are set to $retries',
