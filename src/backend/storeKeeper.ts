@@ -463,6 +463,7 @@ export class StoreKeeper {
         for (const earlier of failures) noted(earlier, 'reading a source of a file again');
         return this.keepUpload(key, result.fileId).fileId;
       } catch (error) {
+        if (isChecklistRefusal(error)) throw error;       // a stopped round ends the recovery, as it is
         failures.push(error);
       }
     }

@@ -5,7 +5,7 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { withFileRecovery, isFileMissing } from '../../src/backend/fileRecovery';
 import { northStandIn } from './northStandIn';
 import { Mem } from './reviewKit';
-import { inJobFiles } from '../../src/backend/issuedFiles';
+import { inJobFiles, noteIssued } from '../../src/backend/issuedFiles';
 import { errorText } from '../../src/domain/result';
 import { curable } from '../../src/backend/retry';
 import { checklistRun } from '../../src/backend/checklistRunState';
@@ -252,6 +252,23 @@ describe('a file North no longer holds is uploaded again', () => {
       .catch((e: Error) => e);
     expect(error).toBe(stop.refusal);
     expect(notes.some(({ what }) => what.startsWith('the refusal before a stopped round'))).toBe(true);
+  }));
+
+  it('a round stopped while the second source of a file is read raises the stop', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    noteIssued(old, id(1), [{ from: { dealId: 'd2' }, docId: id(1) }]);
+    lose(north, old);
+    const stop = { keep() {}, refusal: undefined as Error | undefined };
+    const reread = keeper.reread!;
+    keeper.reread = async (record) => {
+      if ('dealId' in record.from && record.from.dealId === 'd1') throw new Error('the folder is gone');
+      stop.refusal = new Error('Round stopped.');
+      return reread(record);
+    };
+    const error = await checklistRun.run(stop, () => svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
+      .catch((e: Error) => e);
+    expect(error).toBe(stop.refusal);
   }));
 
   it('the call keeps its own ids; a later call holding them is put back with no upload', () => inJobFiles(async () => {
