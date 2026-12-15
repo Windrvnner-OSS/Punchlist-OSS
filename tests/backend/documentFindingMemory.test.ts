@@ -2,7 +2,8 @@
 import { expect, it } from 'vitest';
 import { checkRoundMemory } from '../../src/backend/aiMemory';
 import { StandInService } from '../../src/backend/service';
-import type { MemoryChange } from '../../src/ports';
+import { releaseCheckMemory } from '../../src/backend/checkMemoryHandoff';
+import type { CheckSummary, MemoryChange } from '../../src/ports';
 import { question } from './agentCheckToolsKit';
 import { FA, setup, val } from './aiKit';
 import { recordsIn } from './reviewKit';
@@ -79,3 +80,25 @@ it.each(['check agent', 'document batch'] as const)('retries memory from a %s th
     await handoff.retryBackgroundMemory(dealId);
     expect(saved).toEqual(memory);
   });
+
+it('retries memory from a foreground check whose save was refused after the round completed', async () => {
+  const dealId = 'd1';
+  const memory = [{ topic, text: current }];
+  const saved: MemoryChange[] = [];
+  let refuse = false;
+  const handoff = checkRoundMemory(async () => [], async () => undefined, async (_dealId, result) => {
+    if (refuse) return false;
+    saved.push(...result.memory ?? []);
+    return true;
+  });
+  const summary = { memory } as unknown as CheckSummary;
+  const result = await handoff.withForegroundCheck(dealId, async () => ({ ok: true, value: summary }));
+  expect(result).toMatchObject({ ok: true, value: { memory } });
+  // The command's own save was refused, as storage was full.
+  releaseCheckMemory((result as { value: CheckSummary }).value.memory ?? []);
+  await handoff.retryBackgroundMemory(dealId);
+  expect(saved).toEqual(memory);
+  refuse = true;
+  await handoff.retryBackgroundMemory(dealId);
+  expect(saved).toEqual(memory);
+});

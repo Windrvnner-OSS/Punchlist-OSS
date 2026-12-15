@@ -276,12 +276,25 @@ function checkMemoryHandoff(
     await retryBackgroundMemory(dealId);
   }
 
+  /** The round is already done when a foreground save is refused, so the refused edits join the retry queue. */
+  function retainRefusedMemory(dealId: string, result: Result<CheckSummary>) {
+    const held = result.ok ? result.value : result.error.agentMemory;
+    if (!held?.memory?.length || !applyBackgroundMemory) return;
+    const { memory, memoryNotes } = held;
+    reserveCheckMemory(memory, () => {
+      const queue = pending.get(dealId) ?? [];
+      queue.push({ memory, memoryNotes });
+      pending.set(dealId, queue);
+    });
+  }
+
   async function withForegroundCheck(dealId: string, run: (check: CheckMemoryWaiter) => Promise<Result<CheckSummary>>) {
     const check = new ForegroundCheck(dealId);
     foregroundChecks.add(check);
     try {
-      const result = await run(check);
-      return await withInterruptedCheckMemory(check, result, lines, roundMemory);
+      const result = await withInterruptedCheckMemory(check, await run(check), lines, roundMemory);
+      retainRefusedMemory(dealId, result);
+      return result;
     } finally {
       foregroundChecks.delete(check);
     }
