@@ -15,6 +15,24 @@ import { cleanName, withProject } from './commands/deals';
  */
 interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
 
+export function twinSimilarities(twin: Twin, wanted: { technology?: string }): {
+  counterparty: string;
+  createdAt: string;
+  technology: string;
+  newTechnology: string;
+  documentsMatched: number | null;
+  documentsInNewFolders: number | null;
+} {
+  return {
+    counterparty: twin.deal.counterparty,
+    createdAt: twin.deal.createdAt,
+    technology: twin.deal.technology,
+    newTechnology: wanted.technology ?? '',
+    documentsMatched: twin.room?.matched ?? null,
+    documentsInNewFolders: twin.room?.files ?? null,
+  };
+}
+
 export function likelyTwin(
   state: Pick<State, 'deals'>,
   wanted: { name: string; counterparty?: string },
