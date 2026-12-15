@@ -70,7 +70,7 @@ async function planBody(
   response: Response, signal: AbortSignal,
 ): Promise<{ text: string; diagnostic?: string }> {
   try {
-    return { text: await readTextKeepingDenial(response) };
+    return { text: await readTextKeepingDenial(response, signal) };
   } catch (error) {
     if (signal.aborted || requestAborted(error)) throw error;
     return { text: '', diagnostic: unreadBody(error) };

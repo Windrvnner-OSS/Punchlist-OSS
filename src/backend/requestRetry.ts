@@ -6,7 +6,7 @@ import { ModelError, type ModelErrorFields } from './modelError';
 import { noteRenewal, noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
 import { RETRY_AFTER_MAX_MS, retryDelay } from './requestRetryDelay';
 import { retryWaitFor } from './sleep';
-import { untilStopped } from './stopped';
+import { onStop, untilStopped } from './stopped';
 
 export { RETRY_AFTER_MAX_MS, withJitter } from './requestRetryDelay';
 
@@ -65,15 +65,42 @@ export const credentialRefused = (status: number): boolean => status === 401;
 export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
-export function readTextKeepingDenial(reply: Response): Promise<string> {
-  return readTextKeepingRefusal(reply, permissionDenied(reply.status));
+export function readTextKeepingDenial(reply: Response, signal?: AbortSignal): Promise<string> {
+  return readTextKeepingRefusal(reply, permissionDenied(reply.status), signal);
 }
 
 /** An unreadable body does not erase a known HTTP refusal. */
 export function readTextKeepingRefusal(
   reply: Response, keepStatus = !reply.ok, signal?: AbortSignal,
 ): Promise<string> {
-  return keepStatus ? readDiagnosticText(reply, signal) : reply.text();
+  if (keepStatus) return readDiagnosticText(reply, signal);
+  return signal ? readTextUntilAborted(reply, signal) : reply.text();
+}
+
+/**
+ * A reply's text, read only until `signal` aborts. A reply that is still streaming at the call's deadline is ended
+ * there even when the stream does not react to the abort: a service that kept emitting reasoning events ran 15
+ * minutes past the 10-minute deadline. The read is cancelled so the connection closes, and the signal's own reason
+ * (the deadline's or the stop's) is thrown, so the caller treats it as it treats any missed deadline.
+ */
+export async function readTextUntilAborted(reply: Response, signal: AbortSignal): Promise<string> {
+  const reader = reply.body?.getReader();
+  if (!reader) return reply.text();
+  const release = onStop(signal, () => {
+    reader.cancel(signal.reason).catch((error: unknown) => noted(error, 'cancelling a reply read past its deadline'));
+  });
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    release();
+  }
 }
 
 /** Keep the reason a diagnostic read failed or was cut, even if the stream ignores the attempt signal. */
