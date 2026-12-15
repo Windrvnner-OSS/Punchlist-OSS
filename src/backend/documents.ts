@@ -507,6 +507,15 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
     return [...others].filter((r) => !within(mine, r) && here(r)).sort();
   };
+  /**
+   * Whether a closed folder named in a reading is not in the data room now (#2474): the deal folder is on this PC and
+   * the folder is not in it. A deal folder that is not on this PC says nothing, so nothing is dropped then.
+   */
+  const absentHere = (dealId: string, folder: string, rel: string) => {
+    const top = localOf(dealId, folder);
+    const at = insideRoot(top, rel);
+    return isDir(top) && at !== null && !folderExistsForRead(at);
+  };
   const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
   /**
    * Whether a document's most-used words, read again, are to be saved: when none were saved, or when this PC's index is
@@ -1906,8 +1915,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const folders = o.foldersNow?.(dealId);
       const docs = records(dealId);
       const journal = both(dealId);
-      const cutoff = new Date(Date.parse(clock()) - control.timings.folderIdle).toISOString();
-      return collectUnreadFolders(journal, docs.values(), folders, cutoff);
+      return collectUnreadFolders(journal, docs.values(), folders, (folder, rel) => absentHere(dealId, folder, rel));
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */

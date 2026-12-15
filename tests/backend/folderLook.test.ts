@@ -320,8 +320,9 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '09 Clean team')]);
       expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '09 Clean team')]);
       hidden = true; await office.docs.freshen!('d1'); await office.docs.settled('d1');          // the office's copy without it: still unread
+      hidden = false;                                                                             // the laptop's own copy has it
       expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '09 Clean team')]);
-      hidden = false; expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');   // it arrives there: read
+      expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');   // it arrives there: read
       expect(laptop.docs.unread!('d1')).toEqual([]); expect(names(office.docs).filter((n) => n.startsWith('09 '))).toHaveLength(5);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; (fs as any).statSync = realStat; }
   }, 60000);
@@ -379,7 +380,7 @@ describe('looking at an indexed deal’s folders again', () => {
     } finally { undo(); }
   }, 60000);
 
-  it('a PC that speaks for a folder another may not open keeps speaking for it while nothing changes for over 30 days', async () => {
+  it('a PC that speaks for a folder another may not open keeps speaking for it however long nothing changes', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
     let who = 'office'; const undo = bar(() => (who === 'laptop' ? [clean] : []));
@@ -395,7 +396,7 @@ describe('looking at an indexed deal’s folders again', () => {
       who = 'office'; expect(laptop.docs.unread!('d1')).toEqual([]); expect(office.docs.unread!('d1')).toEqual([]);
     } finally { undo(); setSkew(0); }
   }, processTimeout);
-  for (const how of ['renamed', 'removed'] as const) it(`a closed folder named only by a PC no longer used does not hold checks back once it is ${how}`, async () => {
+  for (const how of ['renamed', 'removed'] as const) it(`a closed folder that is no longer in the data room is not listed, whatever a PC not used again once saw: ${how}`, async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
     let who = 'office'; const undo = bar(() => (who === 'laptop' ? [clean] : []));
@@ -406,12 +407,12 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(office.docs.unread!('d1')).toEqual([]);
       // the laptop is no longer used; the data room renames or removes the folder
       if (how === 'renamed') fs.renameSync(clean, path.join(vdr, '30 Clean team (old)')); else fs.rmSync(clean, { recursive: true });
-      // for 30 days the laptop still counts as in use, and the folder as closed to it; after that, not
+      // the laptop's old reading still names the folder, but the folder is not in the data room now: not listed
       for (const day of [0, 1, 2, 31, 32, 60]) {
         setSkew(day * 86_400_000);
         val(await office.docs.freshen!('d1'));
         await office.docs.settled('d1');
-        expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual(day < 30 ? [clean] : []);
+        expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([]);
       }
     } finally { undo(); setSkew(0); }
   }, processTimeout);
@@ -420,18 +421,20 @@ describe('looking at an indexed deal’s folders again', () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
     let who = 'office'; const undo = bar(() => (who === 'laptop' ? [clean] : []));
+    const realStat = fs.statSync;                                                     // the laptop's own copy still has the folder
+    fs.statSync = ((p, ...a) => Reflect.apply(realStat, fs, [who === 'laptop' && p === clean ? vdr : p, ...a])) as typeof realStat;
     try {
       const office = pc(root, { id: 'office' }); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
       who = 'laptop'; const laptop = pc(root, { id: 'laptop' }); val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1');
       who = 'office'; await office.docs.freshen!('d1'); await office.docs.settled('d1');
       expect(laptop.docs.unread!('d1')).toEqual([]);
-      fs.rmdirSync(clean);                                                            // only the office's copy loses it (here, the one copy: the laptop is barred from it anyway)
+      fs.rmdirSync(clean);                                                            // only the office's copy loses it; the laptop's own copy still has it
       expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
-      expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
-      expect(val(await office.docs.freshen!('d1'))).toBe('same');
-    } finally { undo(); }
+      who = 'laptop'; expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
+      who = 'office'; expect(val(await office.docs.freshen!('d1'))).toBe('same');
+    } finally { undo(); fs.statSync = realStat; }
   }, processTimeout);
-  it('a PC in use that may not open a folder keeps counting it as closed while nothing changes for over 30 days', async () => {
+  it('a PC in use that may not open a folder keeps counting it as closed however long nothing changes', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); for (let i = 0; i < 50; i++) put(vdr, `30 Clean team/C${i}.csv`, csv(`c${i}`));
     const undo = bar(() => [clean]);
