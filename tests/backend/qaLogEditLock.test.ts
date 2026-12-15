@@ -128,6 +128,13 @@ describe('another holder', () => {
     expect(names()).toEqual(['~$log.xlsm']);
   });
 
+  it.each(['log.xlsm', 'log.xls', 'log.csv'])('takes a ~$ file of our name beside %s as foreign', (file) => {
+    fs.writeFileSync(excelSidecar(file), excelOwnerBytes('me'));
+    expect(editLocks(options()).acquire(folder, file)).toEqual({ status: 'busy', by: 'me' });
+    expect(whoHasOpen(folder, file, options())).toBe('me');
+    expect(names()).toEqual([`~$${file}`]);
+  });
+
   it('keeps an adopted native lock when the other file is foreign', () => {
     heldClaim(editLocks(options()), 'log.xlsx');
     fs.rmSync(excelSidecar('log.xlsx'));
