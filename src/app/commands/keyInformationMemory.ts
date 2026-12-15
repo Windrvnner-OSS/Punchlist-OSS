@@ -72,7 +72,11 @@ function addParties(deal: Deal, parties: Proposal[]) {
   return { next, skipped };
 }
 
-const DETAILS_HEADING = '## Key information lookup\n\n';
+/**
+ * Marks each lookup's text in the details topic without competing with the reply's own Markdown headings: the reply is
+ * kept as it came, and a visible heading here would stand directly above its first one.
+ */
+const DETAILS_HEADING = '<!-- Key information lookup -->\n\n';
 const SECTION_BREAK = `\n\n${DETAILS_HEADING}`;
 
 function appendDetails(deal: Deal, details: string, skipped: string[]): Deal['memory'] {

@@ -876,7 +876,8 @@ recorded for a later command.
   matches any item in that list. Usage totals continue to come from the
   separate usage log.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
-  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
+  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns (a turn is one model reply,
+  however many tool calls it carries); a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
   remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's
   last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a
@@ -889,8 +890,22 @@ recorded for a later command.
   after the fixed instructions and question context, measured in UTF-8 bytes. A search of everything shares that room
   across all three kinds and names any page that must be requested separately.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
-  holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
+  holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size; the folder reads of
+  one turn each get an equal part of it. The model asks for
   any page. `brief` pages the open-findings briefs (`dealBrief`), written once until a finding changes.
+  **Several calls a turn** (`src/backend/agentCalls.ts`, in both loops). A reply is read as tool calls and an answer
+  (`turnOf`): natively as every call it carries, in the reply text as one object or one JSON list of calls. A badly
+  shaped list, several separate objects, a call with other JSON loose beside it or a list of two answers is asked
+  again with the reason (`callsProblem`); an answer beside calls
+  is told it was not used. `runCalls` runs every call inside its own `CallScope`, which holds that call's declined
+  flag, rerun and room share. Reads, folder reads and `add_questions` write shared run state and run one at a time in
+  call order, as one part of the inner fan-out pool; the other calls are parts of their own, side by side, and model
+  calls inside tools take the per-call permit, so `limits.modelAtOnce` bounds them all. Results enter the ledger, and
+  go back one per native call id, in call order whatever order they finish. A call's own error is its result (the
+  provider's exact text kept, and sent as `is_error` to Claude, the only service with a field for it); an
+  unreachable service, a quota error, a document access failure, a checklist refusal, a stop cut or an unreadable Q&A
+  log ends the run after the started calls finish. A kept conversation stores every call id of
+  its last turn (`ModelThread.calls`), and its next question answers each.
   Each tool result is appended to a run ledger. Before sending a turn, the budget counts the full request or the
   kept conversation plus its next message. Compaction summarizes older results without deleting them from the run,
   keeps the newest result verbatim, and starts a fresh model conversation. The compaction target can be exceeded

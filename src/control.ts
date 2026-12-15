@@ -182,8 +182,8 @@ const SPEC = {
   },
   north: {
     hostedTools: words([],
-      "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native " +
-      "modes: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
+      "North's own tools, by their registry names, sent with the chat agent's tools in native " +
+      "mode: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
       "lists tools does not. North's reference does not name them; `npm run ai:check -- north` lists the " +
       "ones its agents show.",
       0, 20),
@@ -232,12 +232,12 @@ const SPEC = {
     thorough: text(
       DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200,
     ),
-    toolCalls: choice<'inline' | 'hybrid' | 'native'>(
-      'inline',
-      "How the chat agent calls its tools: 'inline' (asked for as JSON in the reply; the default), 'hybrid' (the " +
-        "service's own tool calls, each result sent back as a user message, for a service that rejects tool results) " +
-        "or 'native' (tool calls and tool results both). A model that refuses one steps down to the next.",
-      ['inline', 'hybrid', 'native'],
+    toolCalls: choice<'inline' | 'native'>(
+      'native',
+      "How the chat agent calls its tools: 'native' (the service's own tool calls, each result sent back as a tool " +
+        "result; the default) or 'inline' (asked for as JSON in the reply). A model that refuses native tool " +
+        'calls or tool results steps down to inline.',
+      ['native', 'inline'],
     ),
   },
   picker: {
@@ -540,9 +540,10 @@ const SPEC = {
     modelCall: time(
       10 * MINUTE,
       'How long one request to the model service may take, reply included, before it counts as the ' +
-      'service not being reached (the check then carries on later). The direct Claude connector streams, but one ' +
-      'request still ends at this time. This is also the local meaning search worker’s inactivity window while ' +
-      'it has work it can run and each request’s wait for a replacement.',
+      'service not being reached (the check then carries on later). A reply still streaming at this time is ' +
+      'ended and counts the same, so a long reply on a slow model must finish within it. This is also the ' +
+      'local meaning search worker’s inactivity window while it has work it can run and each request’s wait ' +
+      'for a replacement.',
       2 * MINUTE,
     ),
     modelRetryEvery: time(5 * MINUTE, 'After that, how often the check tries again in the background.', 30 * SECOND),

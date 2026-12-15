@@ -73,7 +73,7 @@ it('keeps edits and adds only sourced new parties and details in one Undo', asyn
     { topic: 'parties', text: original[0].text + '\r\n- Sponsor: Aster Fund — Agreement.pdf, p. 12'
       + '\r\n- Counterparty: North-West: Holdings—LLC — Agreement.pdf, p. 12'
       + '\r\n- Target: Fabrikam — Agreement.pdf, p. 12' },
-    { topic: 'details', text: 'Original notes  \n\n## Key information lookup\n\n' + savedDetails },
+    { topic: 'details', text: 'Original notes  \n\n<!-- Key information lookup -->\n\n' + savedDetails },
   ]);
   const applied = f.applied();
   expect(applied).toBeDefined();
@@ -150,7 +150,7 @@ it('replans the reply over a peer edit that reached the shared folder during the
   }
   expect(await lookup).toMatchObject({ ok: true });
   expect(f.deal().memory).toContainEqual({
-    topic: 'details', text: 'Peer notes\n\n## Key information lookup\n\n' + savedDetails,
+    topic: 'details', text: 'Peer notes\n\n<!-- Key information lookup -->\n\n' + savedDetails,
   });
 });
 
@@ -245,7 +245,7 @@ it('explains ambiguous party separators instead of appending misparsed lines', a
   expect(details).toContain('Not added: Lender: Agent: Bank: The role cannot contain ": "');
   expect(details).toContain('Not added: Sponsor: North — West: The name cannot contain " — "');
   expect(details).toContain('Not added: Sponsor: Trailing —:');
-  expect(details.match(/## Key information lookup/g)).toHaveLength(1);
+  expect(details.match(/<!-- Key information lookup -->/g)).toHaveLength(1);
 });
 
 it('does not append an identical details section again', async (test) => {
@@ -258,7 +258,7 @@ it('does not append an identical details section again', async (test) => {
   details = 'First reply';
   expect(await f.lookup()).toMatchObject({ ok: true });
   expect(memory.memoryText(f.deal(), 'details')).toBe(
-    '## Key information lookup\n\nFirst reply\n\n## Key information lookup\n\nSecond reply',
+    '<!-- Key information lookup -->\n\nFirst reply\n\n<!-- Key information lookup -->\n\nSecond reply',
   );
 });
 
@@ -281,7 +281,7 @@ it('does not append another details section when the same parties are now listed
     expect(await f.lookup()).toMatchObject({ ok: true });
   }
   expect(memory.memoryText(f.deal(), 'details')).toBe(
-    '## Key information lookup\n\n' + savedDetails,
+    '<!-- Key information lookup -->\n\n' + savedDetails,
   );
 });
 
@@ -311,12 +311,21 @@ it('clears a local save failure when a successful retry adds nothing', async (te
 });
 
 it('recognizes a repeated Markdown reply that itself uses the lookup heading', async (test) => {
-  const details = 'A credit facility.\n\n## Key information lookup\n\nTerms';
+  const details = 'A credit facility.\n\n<!-- Key information lookup -->\n\nTerms';
   const f = await fixture(async () => ok({ sent: 1, parties: [], details }));
   test.onTestFinished(() => f.session.dispose());
   expect(await f.lookup()).toMatchObject({ ok: true });
   expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe('## Key information lookup\n\n' + details);
+  expect(memory.memoryText(f.deal(), 'details')).toBe('<!-- Key information lookup -->\n\n' + details);
+});
+
+it('does not put the lookup label on the same level as the reply\'s own headings', async (test) => {
+  const details = '## Transaction and process\n- A partial sale.';
+  const f = await fixture(async () => ok({ sent: 1, parties: [], details }));
+  test.onTestFinished(() => f.session.dispose());
+  expect(await f.lookup()).toMatchObject({ ok: true });
+  const headings = memory.memoryText(f.deal(), 'details').split('\n').filter((line) => /^#{1,6} /.test(line));
+  expect(headings).toEqual(['## Transaction and process']);
 });
 
 it('does not write whitespace-only details', async (test) => {

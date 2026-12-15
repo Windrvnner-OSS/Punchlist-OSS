@@ -95,6 +95,8 @@ server.
   - A 403 fails the call without signing out.
 - **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
   - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`.
+  - A reply may carry several tool calls (`parallel_tool_calls` defaults to true). The app answers each call id with its
+    own `function_call_output` item, or its own `tool` message on `/chat/completions`.
   - `GET /responses/{id}` to recover the tool calls of a stored chat response when a conversation resumes.
   - `GET /models` to check a pasted key. If the endpoint returns 404, the app accepts the key unchecked.
   - `POST /files` with purpose `user_data` to upload, `GET /files?purpose=user_data` to list, and
@@ -110,7 +112,8 @@ server.
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
-  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_completion_tokens` for Chat Completions.
+  - The app sends `limits.outputTokens` as `max_output_tokens`, or for Chat Completions as
+    `max_completion_tokens` (OpenAI, Azure) or `max_tokens` (a gateway).
   - A Responses reply with `incomplete_details.reason` `max_output_tokens`, or a Chat Completions reply with reason
     `length`, counts as cut off. Any other incomplete reason, and the statuses `queued`, `in_progress` and `cancelled`,
     fail with the status or reason named. A failed response keeps its `error.code`.
@@ -166,6 +169,8 @@ server.
   - The app sends `limits.outputTokens` as `max_tokens`, or the model's own `max_tokens` from the models list when
     that is smaller.
   - With tools the app sends `tool_choice: auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5.
+  - A reply may carry several `tool_use` blocks. The app answers all of them with `tool_result` blocks in one user
+    message, in call order. The result of a tool that threw has `is_error` set to true.
   - A failed call keeps the `request-id` header. A refusal keeps `stop_details`. A 400 saying the organization's own
     usage limit was reached counts as a spend cap.
   - A reply with `stop_reason` set to `max_tokens` or `model_context_window_exceeded` counts as cut off.
@@ -341,7 +346,10 @@ The gateway uses the OpenAI-compatible connector.
   - Requests use `store: false` and `stream: true`.
   - Each request carries the whole conversation and any documents inline in `input`.
   - The service keeps nothing.
-  - It takes no native tool calls, so the app calls tools in the reply text.
+  - Tools are declared natively; each call and its result travel as `function_call` and `function_call_output`
+    items, with the model's reasoning items returned beside them. The app sends `parallel_tool_calls: true` and answers
+    every call id of a turn with its own output. If the service refuses tools or their results, the app steps down to
+    calling tools in the reply text, in a new conversation.
   - It takes none of the sampling or length fields.
   - A reply counts only when its stream ends with the completed event.
 - **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs. The account must list each one
@@ -424,7 +432,7 @@ The gateway uses the OpenAI-compatible connector.
 | `models.service` | `'north'` |
 | `models.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
 | `models.fast`, `models.standard`, `models.thorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
-| `north.hostedTools` | North's own tools, sent along with the chat agent's tools only when `models.toolCalls` is `'hybrid'` or `'native'`. `npm run ai:check -- north` lists the tools the instance offers. |
+| `north.hostedTools` | North's own tools, sent with native tool calls. `npm run ai:check -- north` lists them. |
 | `signIn.sso`, `signIn.apiKey` | Which ways to sign in the app offers. |
 | `blackline.pipeline` | `'A'` for a model that may not see a blackline's strikethrough and colors, or `'B'` for one that does. |
 
@@ -450,7 +458,7 @@ limit while that file is put back.
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
-| `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
+| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default) or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |

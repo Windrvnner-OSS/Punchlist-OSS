@@ -13,7 +13,7 @@
  *   One-off calls never name a conversation; `chat` below carries one on, for the conversations that keep theirs.
  *   The chat agent's turns may name function tools (`tools`, `tool_choice: REQUIRED`): the calls come back as the
  *   assistant message's `tool_calls`, and their results go back on the next turn as `tool` messages, by `tool_call_id`
- *   (native), or in the user message (hybrid, for a service that rejects a client tool's `tool` message).
+ *   (native).
  * - upload: POST /v1/files (multipart), then GET /v1/files/{id} until its status is "processed", since a file that is
  *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page:
  *   "File name encoding is only supported for file names using the Latin alphabet"), so only letters of other
@@ -37,7 +37,8 @@ import { conversationMissing, dropOneOffConversation, type ConversationCalls } f
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
+  refusedCredential,
   requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying,
   unreachableError, unreadBody,
@@ -247,7 +248,7 @@ export function northService(o: NorthOptions): NorthService {
       let raw: string | undefined;
       try {
         reply = await fetch(base + path, init);
-        if (reply.ok) raw = await reply.text();
+        if (reply.ok) raw = await readTextUntilAborted(reply, init.signal);
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
         if (retriesDrop(error, init, inference, reply !== undefined)) {

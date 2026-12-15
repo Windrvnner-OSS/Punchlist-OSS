@@ -3,6 +3,8 @@ import { MemoryJournal } from '../adapters/memoryJournal';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { CitationModel as StandInService } from './citationModel';
+import { wrapService } from '../../src/backend/callLog';
+import type { ModelGate } from '../../src/backend/modelGate';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { DocRecord } from '../../src/backend/documents';
@@ -75,14 +77,16 @@ export const listed = (c: Call) =>
 export function setup(
   recs: DocRecord[],
   turn: (c: Call, n: number) => unknown,
-  more: Partial<AiOptions> & { reads?: (c: Call, n: number) => unknown; helps?: () => unknown; talks?: boolean } = {},
+  more: Partial<AiOptions> & {
+    reads?: (c: Call, n: number) => unknown; helps?: () => unknown; talks?: boolean; gate?: ModelGate
+  } = {},
 ) {
   const turns: Call[] = [];
   const priorities: Call[] = [];
   const batches: Call[] = [];
   const others: Call[] = [];
   const nothing = () => ({ text: '', sources: [] });
-  const { reads = nothing, helps = nothing, talks = false, ...options } = more;
+  const { reads = nothing, helps = nothing, talks = false, gate, ...options } = more;
   const svc = new StandInService(async (c) => {
     const call = c as Call;
     const r = isTurn(call)
@@ -102,7 +106,8 @@ export function setup(
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const ai = nodeAi({
-    service: svc,
+    // a gate stands in for the connector wrapper's per-call permit (callLog.ts `wrapService`)
+    service: gate ? wrapService(svc, gate) : svc,
     keeper,
     repo: memRepo(clock),
     clock,

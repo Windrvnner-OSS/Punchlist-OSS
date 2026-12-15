@@ -9,15 +9,18 @@
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
- * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
+ * A turn is one model reply and may carry several tool calls (agentCalls.ts): every call runs, the ones that write
+ * shared run state one at a time in call order, the others side by side, and results go back in call order.
+ * Tools are called natively by default, stepping down to JSON blocks in the reply, with the same
+ * evidence checks in each mode.
  */
 import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
-import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
+import { NOT_STARTED_TOOL, callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
+import { STOPPED_TOOL } from './agentStop';
 import { noted } from '../ports/errorNotes';
-import { toolCall } from './agentLedger';
 import { answerProblem } from './quoteCheck';
 import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
@@ -39,7 +42,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
+import { inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -65,9 +68,13 @@ type Answered = {
 /** the agent's limits, its options with their defaults */
 type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 
+/** the tools that write the run's shared state (read attachment, folder memory, pasted questions): one at a time */
+const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_questions']);
+
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
-const replyShape = (idsOnly: boolean) =>
-  `{"tool": …} or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
+export const replyShape = (idsOnly: boolean) =>
+  `{"tool": …}, a list [{"tool": …}, …] or ` +
+  `{"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
 const REPLY_KEYS = ['tool', 'text'];
 
@@ -138,7 +145,7 @@ class Answering {
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
     const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
-    const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
+    const instructions = Buffer.byteLength(tools + toolLoopRules(kit.rules) + DATA_RULE);
     const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
     const chars = Math.max(0, (limit - instructions - context) / 2);
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
@@ -219,18 +226,18 @@ class Answering {
 
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
-    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (this.answerBeforeCorrection && (tool || !renderUnitParagraphs(readUnits(reply.text).units).length)) {
+    const turn = turnOf(reply);
+    const answer = turn.answer ?? reply;
+    const calls = turn.calls.length > 0;
+    if (this.answerBeforeCorrection && (calls || !renderUnitParagraphs(readUnits(answer.text).units).length)) {
       return this.answerBeforeCorrection.finish();
     }
-    if (!tool || ending) return this.answered(reply, ending);
-    if (modelStrings(reply, 'notes').length) run.notes = modelStrings(reply, 'notes').join(' ');
-    const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
-      if (!stoppedBy(run, error)) throw error;
-      noted(error, 'stopping chat research');
-      return STOPPED_TOOL;
-    });
-    run.addToolResult(toolCall(tool, reply), result, tool === 'add_questions' && !!this.question.pasted);
+    if (!calls || ending) return this.answered(answer, ending);
+    const notes = turn.notes;
+    if (notes) run.notes = notes;
+    const pinned = (tool: string) => tool === 'add_questions' && !!this.question.pasted;
+    await runTurn(run, turn, (tool, call) => this.usedTool(tool, call), ONE_AT_A_TIME,
+      (items) => recordCalls(run, this.failures, items, pinned));
     return null;
   }
 
@@ -281,12 +288,12 @@ class Answering {
       turnLine,
       docLine,
       system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
-        + kit.rules,
+        + toolLoopRules(kit.rules),
       native: nativeTools(adding, kit.requireSearchAnswer),
       specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
-      unusable: (text) => this.namesUngiven(text),
+      unusable: (text, reply) => this.namesUngiven(text, reply ?? null),
     };
   }
 
@@ -295,8 +302,10 @@ class Answering {
    * #1665), or false: a document or question id it was not shown, or a citation of a document it did not open.
    * One it opened that is gone since counts as opened: `fit` drops its citation.
    */
-  private namesUngiven(text: string): string | false {
+  private namesUngiven(text: string, reply: Record<string, unknown> | null): string | false {
     const { kit, run } = this;
+    const shape = callsProblem(text, reply);
+    if (shape) return shape;
     const prepared = this.turnNow?.preparation;
     const check = docsUnusable(
       run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],
@@ -349,18 +358,15 @@ class Answering {
     return rows.map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
   }
 
-  /** the tool used, and a note to the model when its call was declined for the second time */
+  /** the tool used, or declined when the Q&A search alone is allowed (the declined call is counted by the loop) */
   private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
     const outsidePool = this.kit.gapSearch && (tool !== 'search' || reply.what !== 'qa');
-    const found = outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".')
-      : await this.useTool(tool, reply);
-    const declined = this.run.takeRefused();
-    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+    return outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".') : this.useTool(tool, reply);
   }
 
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    if (this.stopped) return 'The person stopped the research before this tool was used.';
+    if (this.stopped) return NOT_STARTED_TOOL;
     if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
       const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');

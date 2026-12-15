@@ -151,3 +151,17 @@ it('keeps a workbook range uncitable when the provider rejects its attachment', 
     opened.mockRestore();
   }
 });
+
+it('attaches two sheet reads of one workbook made in one turn', async () => {
+  const grids = [
+    { name: 'Inputs', grid: [['Input entry']] },
+    { name: 'Outputs', grid: [['Output entry']] },
+  ];
+  const turn = { tool: [read({ sheet: 'Inputs' }), read({ sheet: 'Outputs' })] };
+  const { turns, run } = chat(grids, [turn, answer]);
+  await run();
+  expect(turns[1].files).toHaveLength(1);
+  expect(turns[1].files[0].text).toContain('Input entry');
+  expect(turns[1].files[0].text).toContain('Output entry');
+  expect(turns[1].prompt).not.toContain('No document was attached');
+});
