@@ -214,3 +214,36 @@ test('memory topics and numbered lines stay recoverable without emitting their c
   expect(JSON.parse('"' + lines[1] + '"')).toBe(topic);
   expect(JSON.parse('"' + lines[2].slice('1  '.length) + '"')).toBe(line);
 });
+
+// #2451: text output names who else has the Q&A log open while a save waits.
+const logText = (data: unknown) => render('log', deal, ok({ kind: 'action' as const, data }), 'text').text;
+const WAITING = 'The Q&A log is locked for editing by Lender A. Punchlist will retry the save.';
+
+test('log text names the editor a waiting save is blocked by', () => {
+  expect(logText({ state: 'waiting', waitingBy: 'Lender A' }).split('\n')).toContain(WAITING);
+});
+
+test('log --retry text names the editor that holds the log', () => {
+  expect(logText({ kind: 'retrying', reason: 'busy', by: 'Lender A' }).split('\n')).toContain(WAITING);
+});
+
+test('log text names no editor while a retry is running', () => {
+  expect(logText({ state: 'updating', waitingBy: 'Lender A' })).not.toContain('locked for editing');
+});
+
+test('log text keeps a name with a line break on one line', () => {
+  const lines = logText({ state: 'waiting', waitingBy: 'A\nB' }).split('\n');
+  expect(lines.filter((line) => line.startsWith('The Q&A log is locked'))).toHaveLength(1);
+  expect(lines.some((line) => line === 'B. Punchlist will retry the save.')).toBe(false);
+});
+
+test('log text has no sentence when no editor is named', () => {
+  expect(logText({ state: 'waiting' })).not.toContain('locked for editing');
+  expect(logText({ kind: 'retrying', reason: 'conflict' })).not.toContain('locked for editing');
+});
+
+test('log JSON carries the name unchanged', () => {
+  const data = { state: 'waiting', waitingBy: 'Lender A' };
+  const outcome = ok({ kind: 'action' as const, data });
+  expect(JSON.parse(render('log', deal, outcome, 'json').text).data).toEqual(data);
+});
