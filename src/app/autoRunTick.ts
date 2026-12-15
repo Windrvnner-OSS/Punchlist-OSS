@@ -91,14 +91,24 @@ async function payOnce(store: Store, dealId: string): Promise<Hold | undefined> 
   if (looked) return looked;
   const rows = await readChecklistRows(store, dealId);
   if (!rows.ok) return failedHold(rows.error);
-  const findings = Object.values(store.get().findings).some((finding) => finding.dealId === dealId);
-  if (!rows.value.length && !findings) return { waiting: 'checklist' };
+  if (!rows.value.length && !(await hasFindings(store, dealId))) return { waiting: 'checklist' };
   stages(store).set(dealId, 'check');
   // the check outlives the caller's stop; the host's stop ends it (#2009)
   const checked = await store.detached(() => CheckNewDocuments.run(store, { dealId }));
   if (checked.ok) return undefined;
   const { error } = checked;
   return error.kind === 'rejected' && error.reason === 'busy' ? { busy: true } : failedHold(error);
+}
+
+/**
+ * Whether the deal has findings, which a first pass can check without a checklist. A host start loads deal headers
+ * only, so the deal's records are read first (#2449).
+ */
+async function hasFindings(store: Store, dealId: string): Promise<boolean> {
+  const some = () => Object.values(store.get().findings).some((finding) => finding.dealId === dealId);
+  if (some()) return true;
+  await store.loadDeal(dealId, { gaps: false, recordsOnly: true });
+  return some();
 }
 
 async function lookupStep(store: Store, dealId: string): Promise<Hold | undefined> {

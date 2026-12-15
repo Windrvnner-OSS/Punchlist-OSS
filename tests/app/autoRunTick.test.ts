@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Paying what a deal owes after indexing: the lookup, then the first check (#1739).
+import { CreateFinding } from '../../src/app/commands/findings';
 import { describe, expect, it, vi } from 'vitest';
 import { confirmQuiet, editRecord } from '../../src/app/autoRun';
 import { autoRunTick, watchAutoRun } from '../../src/app/autoRunTick';
@@ -67,6 +68,19 @@ describe('paying the follow-up', () => {
     expect(d.calls).toEqual(['lookup']);
     expect(d.record()).toMatchObject({ owed: 'now', waiting: 'checklist' });
     rows = [ROW];
+    await autoRunTick(d.store, d.dealId);
+    expect(d.calls).toEqual(['lookup', 'pass']);
+    expect(d.record().owed).toBe(false);
+  });
+
+  it('does not wait for a checklist when the deal has findings that this start has not loaded yet', async () => {
+    const d = await owingDeal({ rows: () => [] });
+    await d.store.dispatch(CreateFinding, { dealId: d.dealId, title: 'Covenant', workstream: 'Legal' });
+    // a host start loads deal headers only: the findings stay in the repository until the deal's records are read
+    const state = d.store.get();
+    (d.store as unknown as { set: (next: unknown) => void }).set({
+      ...state, findings: {}, dealLoad: { ...state.dealLoad, [d.dealId]: undefined },
+    });
     await autoRunTick(d.store, d.dealId);
     expect(d.calls).toEqual(['lookup', 'pass']);
     expect(d.record().owed).toBe(false);
