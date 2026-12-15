@@ -11,7 +11,7 @@ import { expected } from './domain/errors';
 import { namesMatch } from './domain/names';
 import { errorText } from './domain/result';
 import type { MeaningModel } from './domain/meaningSearch';
-import { count, DATE_MAX, DAY, type Entry, flag, MINUTE, retryWaits, SECOND, time, TIMER_MAX } from './controlEntries';
+import { count, DATE_MAX, type Entry, flag, MINUTE, retryWaits, SECOND, time, TIMER_MAX } from './controlEntries';
 
 import { modelAtOnce, modelCallDebug } from './controlModelCalls';
 
@@ -603,12 +603,6 @@ const SPEC = {
       5 * SECOND,
       'First wait before indexing tries an unreachable data room again; it doubles each time.',
       1 * SECOND,
-    ),
-    folderIdle: time(
-      30 * DAY,
-      "How long a PC's folder access report counts for determining whether a closed folder was read elsewhere.",
-      1 * DAY,
-      DATE_MAX,   // only used as a date, never as a timer delay
     ),
     indexRetryMax: time(15 * MINUTE, 'Longest wait between indexing tries.', 10 * SECOND),
     folderWait: time(

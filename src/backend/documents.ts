@@ -76,7 +76,7 @@ import { roomCache, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import {
-  checkFolderPaths, closedFolderReader, folderExistsForRead, folderPlacement, isDir, NO_ENTRY,
+  checkFolderPaths, closedFolderReader, closedFolderAbsent, folderExistsForRead, folderPlacement, isDir, NO_ENTRY,
 } from './folderPlacement';
 import { documentWorkFiles, previewPdf } from './documentWorkFiles';
 import { attachmentFiles } from './attachmentFiles';
@@ -1905,8 +1905,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       const folders = o.foldersNow?.(dealId);
       const docs = records(dealId);
       const journal = both(dealId);
-      const cutoff = new Date(Date.parse(clock()) - control.timings.folderIdle).toISOString();
-      return collectUnreadFolders(journal, docs.values(), folders, cutoff);
+      const absentHere = (folder: string, rel: string) => closedFolderAbsent(localOf(dealId, folder), rel);
+      return collectUnreadFolders(journal, docs.values(), folders, absentHere);
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */
