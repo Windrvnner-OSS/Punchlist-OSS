@@ -369,17 +369,18 @@ describe('a copy another PC uploaded is used only once the service has processed
     expect(svc.files.has(b)).toBe(true);
   }));
 
-  it('duplicate cleanup keeps this PC\'s ready copy while a lower-id peer copy is processing', () =>
+  it('duplicate cleanup does not wait for a peer copy; only the call that sends it does', () =>
     inJobFiles(async () => {
-    const { svc, keeper } = setup(20);
-    for (let n = 0; n < 8; n++) await svc.upload({ name: `other ${n}.txt`, bytes: new Uint8Array([n]) });
-    const { [id(1)]: mine } = await keeper.ensure([doc(1)]);          // file_9
-    const theirs = await svc.upload({ name: svc.files.get(mine)!.name, bytes: new Uint8Array([1]) });  // file_10
-    svc.ready = async (fileId) => { if (fileId === theirs) throw new Error('The service was still processing.'); };
-    await keeper.ensure([doc(2)]);                                    // a look: the peer copy sorts first
-    expect(svc.files.has(mine)).toBe(true);
-    expect(svc.files.has(theirs)).toBe(true);
-    expect((await keeper.ensure([doc(1)]))[id(1)]).toBe(mine);
+      const { svc, keeper } = setup(20);
+      for (let n = 0; n < 8; n++) await svc.upload({ name: `other ${n}.txt`, bytes: new Uint8Array([n]) });
+      const { [id(1)]: mine } = await keeper.ensure([doc(1)]);        // file_9
+      const theirs = await svc.upload({ name: svc.files.get(mine)!.name, bytes: new Uint8Array([1]) });  // file_10
+      const waited: string[] = [];
+      svc.ready = async (fileId) => { waited.push(fileId); };
+      await keeper.ensure([doc(2)]);                                  // a look keeps the lower id
+      expect(waited).toEqual([]);                                     // nothing waited for a copy it does not send
+      expect((await keeper.ensure([doc(1)]))[id(1)]).toBe(theirs);
+      expect(waited).toEqual([theirs]);                               // the call that sends it waits
     }));
 
   it('a peer copy that duplicate cleanup swapped in is waited for before it is used', () => inJobFiles(async () => {

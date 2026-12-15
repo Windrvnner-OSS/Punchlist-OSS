@@ -216,7 +216,6 @@ export class StoreKeeper {
       }
       // two copies of one document (two PCs uploaded it at once): every PC keeps the same one, so they do not undo each other
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
-      if (await this.peerCopyNotReady(have, stay, model)) continue;      // keep both until it is
       this.keepFile(have, stay);
       known.add(stay);
       await this.providerCall(() => this.svc.remove(go), model)
@@ -383,18 +382,6 @@ export class StoreKeeper {
       ids[doc.docId] = kept.fileId;
     }
     return ids;
-  }
-
-  /** #411: this PC's own copy is not deleted for a lower-id peer copy the service has not finished processing */
-  private async peerCopyNotReady(have: Kept, stay: string, model?: string): Promise<boolean> {
-    if (!this.svc.ready || !this.uploadedHere.has(have) || have.fileId === stay) return false;
-    try {
-      await this.providerCall(() => this.svc.ready!(stay), model);
-      return false;
-    } catch (error) {
-      noted(error, 'a copy another PC uploaded that is not ready, so this PC keeps its own for now');
-      return true;
-    }
   }
 
   /** the copy every PC keeps of a document; unless this keeper uploaded it, it is not known to be processed */
