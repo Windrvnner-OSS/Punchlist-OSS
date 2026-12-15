@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { chatAgent } from '../../src/backend/agent';
-import type { AgentKit, TalkAsk } from '../../src/backend/agentKit';
+import type { AgentKit, Ask, TalkAsk } from '../../src/backend/agentKit';
 import { ITEM, RECORDS, agent, answerOf, find, folder, kitWith, question } from './agentCheckToolsKit';
 
 type Reply = Record<string, unknown>;
@@ -55,5 +55,45 @@ describe('a native turn of several calls', () => {
     expect(results[1].text).toContain('fees');
     expect(results[2].text).toContain('permit');
     for (const { text } of results) expect(text).not.toContain('Not run');
+  });
+});
+
+describe('a reply with badly shaped calls is re-asked with its reason (8.T3)', () => {
+  const SEVERAL = 'Send several tool calls as one JSON list: [{"tool": …}, {"tool": …}].';
+  const NOT_A_CALL = 'Call 2 of your list is not a tool call: give each call as {"tool": …, …}.';
+  const EMPTY = 'Your list holds no tool call. Call a tool or answer.';
+  const two = '{"tool": "find", "query": "a"}{"tool": "find", "query": "b"}';
+  const shapes: [string, string, Reply][] = [
+    ['two objects', two, { tool: 'find', query: 'a' }],
+    ['a non-object member', '[{"tool": "find"}, "read"]', { tool: [{ tool: 'find' }, 'read'] }],
+    ['an empty list', '[]', { tool: [] }],
+  ];
+  const reasons = [SEVERAL, NOT_A_CALL, EMPTY];
+
+  async function hooks(): Promise<{ check: Ask['unusable']; chat: Ask['unusable'] }> {
+    const asked: Ask[] = [];
+    const { kit } = kitWith((turn) => {
+      return turn === 1 ? answerOf({ id: ITEM, result: 'gap' }) : DONE;
+    });
+    const spying = { ...kit, askJson: async (ask: Ask) => (asked.push(ask), kit.askJson(ask, [], '')) } as AgentKit;
+    await agent(spying).check(question());
+    await chatAgent(spying).answer(CHAT);
+    return { check: asked[0].unusable, chat: asked[1].unusable };
+  }
+
+  it.each(shapes.map((shape, at) => [...shape, reasons[at]]))('both loops name %s', async (_name, text, reply, why) => {
+    const { check, chat } = await hooks();
+    expect(await check!(text as string, reply as Reply)).toBe(why);
+    expect(await chat!(text as string, reply as Reply)).toBe(why);
+  });
+
+  it('lets a list of calls and a single call through', async () => {
+    const { check, chat } = await hooks();
+    const list = '[{"tool": "find", "query": "a"}, {"tool": "read", "docs": []}]';
+    const reply = { tool: [{ tool: 'find', query: 'a' }, { tool: 'read', docs: [] }] };
+    for (const hook of [check, chat]) {
+      expect(await hook!(list, reply)).toBe(false);
+      expect(await hook!('{"tool": "find", "query": "a"}', { tool: 'find', query: 'a' })).toBe(false);
+    }
   });
 });

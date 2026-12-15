@@ -16,7 +16,7 @@ import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
-import { recordCalls, runTurn, turnOf } from './agentCalls';
+import { callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
 import { STOPPED_TOOL } from './agentStop';
 import { noted } from '../ports/errorNotes';
 import { answerProblem } from './quoteCheck';
@@ -290,7 +290,7 @@ class Answering {
       specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
-      unusable: (text) => this.namesUngiven(text),
+      unusable: (text, reply) => this.namesUngiven(text, reply ?? null),
     };
   }
 
@@ -299,8 +299,10 @@ class Answering {
    * #1665), or false: a document or question id it was not shown, or a citation of a document it did not open.
    * One it opened that is gone since counts as opened: `fit` drops its citation.
    */
-  private namesUngiven(text: string): string | false {
+  private namesUngiven(text: string, reply: Record<string, unknown> | null): string | false {
     const { kit, run } = this;
+    const shape = callsProblem(text, reply);
+    if (shape) return shape;
     const prepared = this.turnNow?.preparation;
     const check = docsUnusable(
       run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],

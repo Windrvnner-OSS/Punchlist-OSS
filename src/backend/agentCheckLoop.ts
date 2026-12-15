@@ -23,7 +23,7 @@ import { control } from '../control';
 import {
   agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
 } from './agentKit';
-import { recordCalls, runTurn, turnOf } from './agentCalls';
+import { callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
 import { AgentRun } from './agentRun';
 import { sameDoc } from './agentBatches';
 import { causeOf } from './aiFailure';
@@ -230,12 +230,14 @@ class CheckLoop {
       specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook),
       keys: CHECK_KEYS,
       shape: CHECK_SHAPE,
-      unusable: (text) => this.unusable(text),
+      unusable: (text, reply) => this.unusable(text, reply ?? null),
     };
   }
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
-  private unusable(text: string): string | false {
+  private unusable(text: string, reply: Record<string, unknown> | null): string | false {
+    const shape = callsProblem(text, reply);
+    if (shape) return shape;
     const prepared = this.turnNow?.preparation;
     const listed = this.run.keptListedHandles(prepared);
     const pending = this.run.whole.filter((doc) => !this.attached.some((sent) => sameDoc(sent, doc)));
