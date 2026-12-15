@@ -608,7 +608,7 @@ describe('OpenAI structured replies', () => {
     // This request is verified against a stand-in only.
     const api = planServer([{ text: reply }]);
     const service = svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch });
-    const result = await service.complete({ model: 'gpt-5', prompt: 'q', schema });
+    const result = await service.complete({ model: 'standard-prod', prompt: 'q', schema });
     expect(result).toBe(reply);
     expect(api.sent[0].body.text).toEqual({ format });
   });
@@ -628,13 +628,27 @@ describe('OpenAI structured replies', () => {
     },
   );
 
-  it.each(['gpt-4o-2024-05-13', 'gpt-4-turbo', 'gpt-3.5-turbo', 'my-model'])(
+  it.each(['gpt-4o-2024-05-13', 'gpt-4-turbo', 'gpt-3.5-turbo', 'my-model', 'o1-mini', 'gpt-4o-realtime-preview'])(
     'sends no format on the OpenAI API for %s, which the rule does not name', async (model) => {
       const api = fakeServer({ replies: [{ text: reply }] });
       await svc(api, direct(model)).complete({ model: 'fast', prompt: 'q', schema });
       expect(api.sent[0].body).not.toHaveProperty('text');
     },
   );
+
+  it('sends no format on api.openai.com through chat completions', async () => {
+    const server = fakeServer();
+    await svc(server, { ...direct('gpt-4o-2024-08-06'), api: 'chat' }).complete({ model: 'fast', prompt: 'q', schema });
+    expect(server.sent[0].body).not.toHaveProperty('text');
+    expect(server.sent[0].body).not.toHaveProperty('response_format');
+  });
+
+  it('sends no format to a gateway on the OpenAI host', async () => {
+    const server = fakeServer();
+    const options = { ...direct('gpt-4o-2024-08-06'), route: 'gateway' as const };
+    await svc(server, options).complete({ model: 'fast', prompt: 'q', schema });
+    expect(server.sent[0].body).not.toHaveProperty('text');
+  });
 
   it.each([undefined, 'gateway'] as const)('sends no format to a compatible server on route %s', async (route) => {
     for (const api of APIS) {

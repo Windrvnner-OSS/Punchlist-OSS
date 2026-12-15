@@ -81,9 +81,12 @@ interface OpenAiOptions {
 
 /**
  * OpenAI's published rule: json_schema structured outputs work on gpt-4o-mini, gpt-4o-2024-08-06 and later models
- * (developers.openai.com/api/docs/guides/structured-outputs). A model id the rule does not name keeps the prompt path.
+ * (developers.openai.com/api/docs/guides/structured-outputs). A model id the rule does not name keeps the prompt path,
+ * and so do o1-mini and the Realtime models, whose model pages list Structured outputs as not supported
+ * (developers.openai.com/api/docs/models/o1-mini, .../gpt-4o-realtime-preview).
  */
-const OPENAI_STRUCTURED_MODELS = /^(?:gpt-4o(?!-2024-05-13)|chatgpt-4o|gpt-4\.1|gpt-[5-9]|o\d)/;
+const OPENAI_STRUCTURED_MODELS =
+  /^(?!o1-mini|[^ ]*realtime)(?:gpt-4o(?!-2024-05-13)|chatgpt-4o|gpt-4\.1|gpt-[5-9]|o\d)/;
 
 /** whether the server is OpenAI's own API (an API key on api.openai.com), not a compatible server or gateway */
 function isOpenAiApi(o: OpenAiOptions): boolean {
