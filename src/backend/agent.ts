@@ -36,7 +36,7 @@ import { AgentRun, UnreadQaLog } from './agentRun';
 import { readAgentDocuments } from './agentWorkbookRead';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
-import { askTurn, earlierContextBytes, KeptConversation, type Turn } from './agentTalk';
+import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
@@ -141,10 +141,15 @@ class Answering {
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
     const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
     const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
-    const earlier = question.history ? Buffer.byteLength(question.history) : earlierContextBytes(kit, question, limit);
-    const context = Buffer.byteLength(`${question.about ?? ''}${question.message}`) + earlier;
-    const chars = Math.max(0, (limit - instructions - context) / 2);
-    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
+    const asked = Buffer.byteLength(`${question.about ?? ''}${question.message}`);
+    const earlier = () => question.history
+      ? Buffer.byteLength(question.history) : this.conversation.earlierBytes(limit);
+    // read when a page is made: summarizing the chat frees what it held
+    const pages = {
+      width, searchPage, limit,
+      get chars() { return Math.max(0, (limit - instructions - asked - earlier()) / 2); },
+    };
+    this.run = new AgentRun(kit, question, progress, pages);
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);

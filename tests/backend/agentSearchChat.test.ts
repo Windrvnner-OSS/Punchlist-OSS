@@ -6,6 +6,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import { expectOk } from '../expectOk';
+import { control } from '../../src/control';
+import type { Earlier } from '../../src/backend/service';
+import { answerHistory } from '../../src/backend/fencedPrompts';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { CitationModel as StandInService } from './citationModel';
@@ -38,6 +41,9 @@ function setup(turn: (c: Call, n: number) => unknown, options: Partial<AiOptions
   const turns: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
+    if (call.system?.includes('Summarize the supplied conversation')) {
+      return JSON.stringify({ summary: 'Earlier talk.' });
+    }
     return JSON.stringify(isTurn(call) ? (turns.push(call), turn(call, turns.length)) : { text: '', sources: [] });
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
@@ -122,6 +128,21 @@ describe('searching the chat itself', () => {
     expect(Math.max(...pages.map((page) => page.length))).toBeLessThan(100_000);
     expect(pages.join('')).toContain('Step-in rights note #0.');
     expect(pages.join('')).toContain('Step-in rights note #6999.');
+  });
+
+  it('keeps the page budget the summarized chat leaves, not what the whole chat used up', async () => {
+    // a chat just under what the budget allows: it leaves a page next to nothing until it is summarized
+    const limit = control.limits.compactAt * control.limits.charsPerToken;
+    const pair = (i: number) => [
+      { role: 'me' as const, text: `Provide permit ${i} and its annexes, with the dates they were issued on` },
+      { role: 'ai' as const, text: `Permit ${i} is in the room, with its annexes and the dates it was issued on.` },
+    ];
+    const history: Earlier = [{ role: 'ai', text: 'Lenders have step-in rights.' }];
+    for (let i = 0; Buffer.byteLength(answerHistory(history)) < limit - 1_000; i++) history.push(...pair(i));
+    const s = setup(calls(seek('chat'), seek('chat', 2)));
+    expectOk(await s.ai.answer(ask('What did we say about step-in?', history)));
+    expect(result(s.turns, 2)).toContain('Lenders have step-in rights.');
+    expect(result(s.turns, 2)).not.toContain('(part');
   });
 
   it('is left out of a search of everything', async () => {

@@ -189,6 +189,14 @@ export class KeptConversation {
     return this.count.next(this.messageTokens(this.message(turn, false, now))) * charsPerToken;
   }
 
+  /** the bytes of the chat's earlier messages a tool's results are budgeted against: what is sent once planned */
+  earlierBytes(limit: number): number {
+    const { kit, question } = this.run;
+    return this.planned
+      ? Buffer.byteLength(earlierText(kit, { earlier: this.planned }))
+      : earlierContextBytes(kit, question, limit);
+  }
+
   /** the chat's earlier messages as the model is sent them (`planEarlier` has run once a conversation is new) */
   earlierNow(): Earlier | undefined {
     return this.planned ?? this.stored();
