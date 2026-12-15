@@ -626,6 +626,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   lengthens the rest; a stop sets none (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
+- Decision: A missing current draft stays flagged. The next newest remaining draft by saved order, or the lone
+  remaining draft, becomes current. An unknown order among multiple remaining drafts leaves current unset (#1801).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
   this PC cannot read stays out of this round and is retried on the next round or restart. Other readable pairs
   settle normally. Formats without family text are never nominated. Comparison page loss holds only the comparison
