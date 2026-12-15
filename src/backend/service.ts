@@ -1,6 +1,7 @@
 
 import { expected } from '../domain/errors';
 import type { directWorkbookReader } from './modelDocuments';
+import type { ReplySchema } from './replySchema';
 /**
  * The model service, as much of it as this backend needs. This is the one thing to write against the real API:
  * six small calls. Everything else in src/backend runs on top of them and is tested against the stand-in below.
@@ -45,6 +46,11 @@ export interface ModelService {
       prompt: string;
       /** Internal routing metadata, not part of a provider request. */
       operation?: 'advisor-report';
+      /**
+       * The JSON Schema the reply must follow. The connector sends it in its provider's own structured-output field
+       * (docs/architecture.md) and sends nothing for a provider or model that has none; the prompt names the shape too.
+       */
+      schema?: ReplySchema;
       files?: string[];
       shared?: string;
       cacheDocuments?: boolean;
@@ -130,6 +136,7 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  */
 export interface ConverseInput {
   model: string;
+  schema?: ReplySchema;
   system?: string;
   prompt: string;
   files?: string[];

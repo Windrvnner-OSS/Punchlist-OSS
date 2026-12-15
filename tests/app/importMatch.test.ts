@@ -180,8 +180,6 @@ describe('a row that matches a deleted question', () => {
   });
 });
 
-// Deals run to 2,000 questions. Importing the log of a deal that size, half of it changed, is quick.
-
 describe('a row that matches nothing exactly', () => {
   const setup = async () => {
     const { store } = make(); const dealId = await deal(store);
