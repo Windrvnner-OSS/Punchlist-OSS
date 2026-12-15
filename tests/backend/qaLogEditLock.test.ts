@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type EditLockOptions, editLocks } from '../../src/backend/qaLogEditLock';
+import { type EditLockOptions, editLocks, workbookKey } from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 
 let root: string;
@@ -130,19 +130,25 @@ describe('publishing', () => {
     expect(seen).toEqual([165]);
   });
 
-  it('leaves no owner file, staging file or intent after a link failure, and keeps the error', () => {
+  it('leaves no owner file or intent when neither link nor copy works, and keeps the error', () => {
     const failure = Object.assign(new Error('share cannot link'), { code: 'EIO' });
     vi.spyOn(fs, 'linkSync').mockImplementation(() => {
       throw failure;
     });
+    const realOpen = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementation(((target: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+      if (flags === 'wx' && String(target).endsWith('~$log.xlsx')) throw failure;
+      return realOpen(target, flags, mode);
+    }) as typeof fs.openSync);
     let thrown: unknown;
     try {
       editLocks(options()).acquire(folder, 'log.xlsx');
     } catch (error) {
       thrown = error;
     }
-    expect((thrown as Error).cause).toBe(failure);
-    expect(fs.readdirSync(folder)).toEqual([]);
+    expect((thrown as Error).message).toContain('Could not write the owner file');
+    expect(((thrown as Error).cause as Error).message).toContain('share cannot link');
+    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
     expect(intentFiles()).toHaveLength(0);
   });
 
@@ -157,6 +163,40 @@ describe('publishing', () => {
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
     expect(intentFiles()).toHaveLength(0);
     expect(fs.readdirSync(folder)).toEqual(['~$log.xlsx']);
+  });
+});
+
+describe('on a share that cannot hard-link', () => {
+  const cannotLink = () => {
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+    });
+  };
+
+  it('still holds the lock with the complete owner bytes', () => {
+    cannotLink();
+    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('held');
+    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(excelOwnerBytes('me'));
+    expect(fs.readdirSync(folder)).toEqual(['~$log.xlsx']);
+  });
+
+  it('is busy and leaves a pre-existing owner file untouched', () => {
+    cannotLink();
+    const foreign = excelOwnerBytes('racer');
+    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
+    expect(editLocks(options()).acquire(folder, 'log.xlsx')).toEqual({ status: 'busy', by: 'racer' });
+    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
+    expect(intentFiles()).toHaveLength(0);
+  });
+});
+
+describe('workbookKey', () => {
+  it('keeps the case on other platforms', () => {
+    expect(workbookKey('/a/B', 'Log.xlsx', 'linux')).toBe(path.resolve('/a/B', 'Log.xlsx'));
+  });
+
+  it('lower-cases on Windows, where paths are case-insensitive', () => {
+    expect(workbookKey('/a/B', 'Log.xlsx', 'win32')).toBe(path.resolve('/a/B', 'Log.xlsx').toLowerCase());
   });
 });
 

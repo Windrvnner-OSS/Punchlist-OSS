@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import type { LogLater } from '../ports/qaLogs';
-import { whoHasOpen } from './qaLogOfficeLock';
+import { type Intent, readIntent, removeIntent, writeIntent } from './qaLogEditIntent';
+import { nativeLockPath, officeOwnerPath, readLockFile, whoHasOpen } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
-import { replaceFile } from './temporaryFile.mjs';
+import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
 export interface EditClaim {
   readonly workbook: string;
@@ -32,184 +32,152 @@ export interface EditLocks {
   stop(): Promise<void>;
 }
 
-/** What is written before an owner file, so the next save can tell a leftover of ours from someone else's file. */
-interface Intent {
-  key: string;
-  sidecar: string;
-  bytesBase64: string;
-  host: string;
-  user: string;
-  profile: string;
-}
-
 /** An owner file may be a few hundred bytes. Read no more than this of it. */
 const MAX_OWNER_READ = 4096;
 /** Excel owner files are used for these workbooks. Every other extension gets LibreOffice's lock file. */
 const EXCEL_EXTENSIONS = ['.xlsx', '.xlsm'];
 
-type Probe = { present: false } | { present: true; bytes?: Buffer };
+/** Absent, or present with its bytes (no bytes when it cannot be read, which still counts as present). */
+type Probe = { present: false } | { present: true; bytes: Buffer };
 
-const excelSidecarPath = (folder: string, file: string) => path.join(folder, `~$${file}`);
-const nativeSidecarPath = (folder: string, file: string) => path.join(folder, `.~lock.${file}#`);
+/**
+ * #2451: The key of a workbook on this host. Windows paths are case-insensitive, so the key is lower-cased there;
+ * file operations still use the real path.
+ */
+export function workbookKey(folder: string, file: string, platform: string = process.platform): string {
+  const resolved = path.resolve(folder, file);
+  return platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
 
-/** Read an owner file: absent, or present with its bytes (no bytes when it cannot be read, which still counts). */
 function probe(sidecar: string): Probe {
-  let fd: number | undefined;
+  const bytes = readLockFile(sidecar, MAX_OWNER_READ);
+  return bytes ? { present: true, bytes } : { present: false };
+}
+
+const busyResult = (folder: string, file: string): EditLockResult => ({
+  status: 'busy',
+  by: whoHasOpen(folder, file) || undefined, // '' (no name) becomes undefined
+});
+
+/** An owner file of ours that a crash left: the intent says it is ours and its bytes are exactly the intent's. */
+function isOurLeftover(o: EditLockOptions, intent: Intent | undefined, sidecar: string, found: Probe): boolean {
+  if (!intent || !found.present) return false;
+  const ours = intent.host === o.host && intent.user === o.user && intent.profile === o.profile;
+  return ours && intent.sidecar === sidecar && found.bytes.equals(Buffer.from(intent.bytesBase64, 'base64'));
+}
+
+/**
+ * Stage the complete bytes beside the log, then place them without replacing anything. A hard link first; on a share
+ * that cannot link (FAT, exFAT, some network shares) `placeWithoutReplacing` falls back to an exclusive create.
+ */
+function publish(o: EditLockOptions, intent: Intent, bytes: Buffer): 'published' | 'taken' {
+  const place = (from: string, to: string) =>
+    placeWithoutReplacing(from, to, undefined, {
+      cleanFailure: true,
+      reportLinkFailure: (error: unknown) => noted(error, 'linking an owner file'),
+    });
   try {
-    fd = fs.openSync(sidecar, 'r');
-    const buffer = Buffer.alloc(MAX_OWNER_READ);
-    return { present: true, bytes: buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, 0)) };
+    replaceFile(intent.sidecar, bytes, { place });
+    return 'published';
   } catch (error) {
-    if (isKind(error, 'ENOENT')) {
-      expected(error, 'ENOENT');
-      return { present: false };
+    removeIntent(o.intentDir, intent.key);
+    if (isKind(error, 'EEXIST')) {
+      expected(error, 'EEXIST');
+      return 'taken';
     }
-    noted(error, 'reading an owner file');
-    return { present: true };
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
+    throw chained(`Could not write the owner file ${intent.sidecar}`, error);
   }
 }
 
-const isIntent = (value: unknown): value is Intent => {
-  const record = value as Record<string, unknown> | null;
-  const fields = ['key', 'sidecar', 'bytesBase64', 'host', 'user', 'profile'];
-  return !!record && typeof record === 'object' && fields.every((field) => typeof record[field] === 'string');
-};
+function ownerBytes(o: EditLockOptions, sidecarIsExcel: boolean): Buffer {
+  if (sidecarIsExcel) return excelOwnerBytes(o.user);
+  return nativeOwnerBytes({ user: o.user, host: o.host, at: (o.now ?? (() => new Date()))(), profileUrl: o.profile });
+}
+
+/** Record the intent first, then publish the owner file without ever replacing one. */
+function writeOwnerFile(o: EditLockOptions, key: string, sidecar: string, isExcel: boolean): Buffer | 'taken' {
+  const bytes = ownerBytes(o, isExcel);
+  const intent: Intent = {
+    key,
+    sidecar,
+    bytesBase64: bytes.toString('base64'),
+    host: o.host,
+    user: o.user,
+    profile: o.profile,
+  };
+  writeIntent(o.intentDir, intent);
+  return publish(o, intent, bytes) === 'taken' ? 'taken' : bytes;
+}
+
+/**
+ * Probe both owner files whatever the extension; anything that is not our own leftover is someone else's.
+ * Returns the bytes of the owner file now at `sidecar` (adopted or written), or undefined when it is busy.
+ */
+function takeOwnerFile(o: EditLockOptions, folder: string, file: string, key: string): [string, Buffer] | undefined {
+  const excel = officeOwnerPath(folder, file);
+  const native = nativeLockPath(folder, file);
+  const useExcel = EXCEL_EXTENSIONS.includes(path.extname(file).toLowerCase());
+  const [ours, other] = useExcel ? [excel, native] : [native, excel];
+  const found = probe(ours);
+  if (probe(other).present) return undefined;
+  if (found.present) {
+    const intent = readIntent(o.intentDir, key);
+    if (!isOurLeftover(o, intent, ours, found) || !intent) return undefined;
+    return [ours, Buffer.from(intent.bytesBase64, 'base64')]; // adopt it, no write
+  }
+  const written = writeOwnerFile(o, key, ours, useExcel);
+  return written === 'taken' ? undefined : [ours, written];
+}
+
+/** Remove our owner file when its bytes are still exactly ours. Returns false when the intent must be kept. */
+function removeOwnerFile(claim: EditClaim): boolean {
+  const found = probe(claim.sidecar);
+  if (!found.present) return true;
+  if (found.bytes.length === 0) {
+    const unreadable = new Error(`The owner file ${claim.sidecar} is empty or could not be read, so it was left`);
+    noted(unreadable, 'releasing a lock');
+    return false;
+  }
+  if (!found.bytes.equals(claim.bytes)) {
+    const changed = new Error(`The owner file ${claim.sidecar} is no longer ours, so it was left untouched`);
+    noted(changed, 'releasing a lock');
+    return true;
+  }
+  try {
+    fs.unlinkSync(claim.sidecar);
+    return true;
+  } catch (error) {
+    if (isKind(error, 'ENOENT')) {
+      expected(error, 'ENOENT');
+      return true;
+    }
+    noted(error, 'removing our owner file');
+    return false; // keep the intent so the next save recognizes the leftover
+  }
+}
 
 export function editLocks(o: EditLockOptions): EditLocks {
   const claims = new Map<string, EditClaim>();
   const waiting: (() => void)[] = [];
   let stopped = false;
 
-  const intentPath = (key: string) => path.join(o.intentDir, `${createHash('sha256').update(key).digest('hex')}.json`);
-
-  function readIntent(key: string): Intent | undefined {
-    try {
-      const parsed: unknown = JSON.parse(fs.readFileSync(intentPath(key), 'utf8'));
-      return isIntent(parsed) && parsed.key === key ? parsed : undefined;
-    } catch (error) {
-      if (!isKind(error, 'ENOENT')) noted(error, 'reading an edit lock intent');
-      return undefined;
-    }
-  }
-
-  function removeIntent(key: string): void {
-    try {
-      fs.rmSync(intentPath(key), { force: true });
-    } catch (error) {
-      noted(error, 'removing an edit lock intent');
-    }
-  }
-
-  const busy = (folder: string, file: string): EditLockResult => ({
-    status: 'busy',
-    by: whoHasOpen(folder, file) || undefined, // '' (no name) becomes undefined
-  });
-
-  /** An owner file of ours that a crash left: the intent says it is ours and its bytes are exactly the intent's. */
-  function isOurLeftover(intent: Intent | undefined, sidecar: string, found: Probe): boolean {
-    if (!intent || !found.present || !found.bytes) return false;
-    const ours = intent.host === o.host && intent.user === o.user && intent.profile === o.profile;
-    return ours && intent.sidecar === sidecar && found.bytes.equals(Buffer.from(intent.bytesBase64, 'base64'));
-  }
-
-  function register(key: string, sidecar: string, bytes: Buffer): EditLockResult {
-    const claim: EditClaim = { workbook: key, sidecar, bytes };
-    claims.set(key, claim);
-    return { status: 'held', claim };
-  }
-
-  function writeIntent(intent: Intent): void {
-    fs.mkdirSync(o.intentDir, { recursive: true });
-    replaceFile(intentPath(intent.key), JSON.stringify(intent));
-  }
-
-  /** Stage the complete bytes beside the log, then hard-link them into place: the name never holds a partial file. */
-  function publish(intent: Intent, bytes: Buffer): 'published' | 'taken' {
-    try {
-      replaceFile(intent.sidecar, bytes, { place: (from: string, to: string) => fs.linkSync(from, to) });
-      return 'published';
-    } catch (error) {
-      removeIntent(intent.key);
-      if (isKind(error, 'EEXIST')) {
-        expected(error, 'EEXIST');
-        return 'taken';
-      }
-      throw chained(`Could not write the owner file ${intent.sidecar}`, error);
-    }
-  }
-
-  function ownerBytes(sidecarIsExcel: boolean): Buffer {
-    if (sidecarIsExcel) return excelOwnerBytes(o.user);
-    return nativeOwnerBytes({ user: o.user, host: o.host, at: (o.now ?? (() => new Date()))(), profileUrl: o.profile });
-  }
-
   function acquire(folder: string, file: string): EditLockResult {
-    // 1. One claim per workbook on this host (two deals can link one workbook); a stopped service admits none.
-    const key = path.resolve(folder, file);
+    // One claim per workbook on this host (two deals can link one workbook); a stopped service admits none.
+    const key = workbookKey(folder, file);
     if (stopped) return { status: 'busy', by: undefined };
     if (claims.has(key)) return { status: 'busy', by: o.user };
-    // 2. Probe both owner files whatever the extension; anything that is not our own leftover is someone else's.
-    const excel = excelSidecarPath(folder, file);
-    const native = nativeSidecarPath(folder, file);
-    const useExcel = EXCEL_EXTENSIONS.includes(path.extname(file).toLowerCase());
-    const [ours, other] = useExcel ? [excel, native] : [native, excel];
-    const found = probe(ours);
-    if (probe(other).present) return busy(folder, file);
-    if (found.present) {
-      const intent = readIntent(key);
-      if (!intent || !isOurLeftover(intent, ours, found)) return busy(folder, file);
-      return register(key, ours, Buffer.from(intent.bytesBase64, 'base64')); // adopt it, no write
-    }
-    // 3. Record the intent first, then publish the owner file without ever replacing one.
-    const bytes = ownerBytes(useExcel);
-    const intent: Intent = {
-      key,
-      sidecar: ours,
-      bytesBase64: bytes.toString('base64'),
-      host: o.host,
-      user: o.user,
-      profile: o.profile,
-    };
-    writeIntent(intent);
-    if (publish(intent, bytes) === 'taken') return busy(folder, file);
-    // 4. Remember the claim.
-    return register(key, ours, bytes);
-  }
-
-  /** Remove our owner file when its bytes are still exactly ours. Returns false when the intent must be kept. */
-  function removeOwnerFile(claim: EditClaim): boolean {
-    const found = probe(claim.sidecar);
-    if (!found.present) return true;
-    if (!found.bytes) {
-      const unreadable = new Error(`The owner file ${claim.sidecar} could not be read, so it was left in place`);
-      noted(unreadable, 'releasing a lock');
-      return false;
-    }
-    if (!found.bytes.equals(claim.bytes)) {
-      const changed = new Error(`The owner file ${claim.sidecar} is no longer ours, so it was left untouched`);
-      noted(changed, 'releasing a lock');
-      return true;
-    }
-    try {
-      fs.unlinkSync(claim.sidecar);
-      return true;
-    } catch (error) {
-      if (isKind(error, 'ENOENT')) {
-        expected(error, 'ENOENT');
-        return true;
-      }
-      noted(error, 'removing our owner file');
-      return false; // keep the intent so the next save recognizes the leftover
-    }
+    const taken = takeOwnerFile(o, folder, file, key);
+    if (!taken) return busyResult(folder, file);
+    const claim: EditClaim = { workbook: key, sidecar: taken[0], bytes: taken[1] };
+    claims.set(key, claim);
+    return { status: 'held', claim };
   }
 
   function release(claim: EditClaim): void {
     // Forget the claim first; the owner file and the intent follow, and nothing here throws.
     claims.delete(claim.workbook);
     try {
-      if (removeOwnerFile(claim)) removeIntent(claim.workbook);
+      if (removeOwnerFile(claim)) removeIntent(o.intentDir, claim.workbook);
     } catch (error) {
       noted(error, 'releasing an edit lock');
     }
@@ -222,15 +190,15 @@ export function editLocks(o: EditLockOptions): EditLocks {
     return new Promise((resolve) => waiting.push(resolve));
   }
 
-  return { acquire, release, active: (folder, file) => claims.get(path.resolve(folder, file)), stop };
+  return { acquire, release, active: (folder, file) => claims.get(workbookKey(folder, file)), stop };
 }
 
 type OwnerFiles = { ours: boolean; other: boolean };
 
 /** Whether our owner file still holds exactly our bytes, and whether the other owner file is present. */
 function ownerFiles(folder: string, file: string, claim: EditClaim): OwnerFiles {
-  const excel = excelSidecarPath(folder, file);
-  const other = claim.sidecar === excel ? nativeSidecarPath(folder, file) : excel;
+  const excel = officeOwnerPath(folder, file);
+  const other = claim.sidecar === excel ? nativeLockPath(folder, file) : excel;
   const mine = probe(claim.sidecar);
   return { ours: mine.present && !!mine.bytes?.equals(claim.bytes), other: probe(other).present };
 }
