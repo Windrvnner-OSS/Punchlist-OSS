@@ -182,14 +182,19 @@ function applyObservation(journal: Journal, line: DocLine) {
 function replay(
   shared: Pick<Folder, 'read'>, files: string[], dealId: string, ownNames: string[], rejected: Set<string>,
 ) {
-  const { lines, own, rejected: current } = readLines(shared, files, dealId, ownNames, rejected);
+  const { lines, own, rejected: current, unreadable } = readLines(shared, files, dealId, ownNames, rejected);
   const journal: Journal = {
     docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
     rejectedLines: current.size, lastFamilyOrder: -Infinity, applied: 0,
     familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(), words: new Map(),
   };
   for (const entry of lines) applyReplayLine(journal, entry);
-  return { journal, rejected: current, own };
+  return { journal, rejected: current, own, unreadable };
+}
+
+/** A replay that skipped an unreadable file is read again at the next look, never served from its marks (#2466). */
+function marksToKeep(replayed: { unreadable: string[] }, marks: Map<string, Mark>): Map<string, Mark> {
+  return replayed.unreadable.length ? new Map() : marks;
 }
 
 function applyReplayLine(journal: Journal, entry: ReplayLine) {
@@ -405,7 +410,8 @@ function replayWords(
 ): JournalCache {
   const marks = marksOf(folder, files);
   if (previous && matchesMarks(previous.marks, marks)) return previous;
-  return { ...replay(folder, files, dealId, [], previous?.rejected ?? new Set()), marks };
+  const replayed = replay(folder, files, dealId, [], previous?.rejected ?? new Set());
+  return { ...replayed, marks: marksToKeep(replayed, marks) };
 }
 
 function nextHeader(pc: string, at: string, replayed: number) {
@@ -453,7 +459,7 @@ export function documentJournal({ shared: folder, local, installId, clock, isPur
       source = snapshot(dealId);
     }
     const next = replay(shared, source.files, dealId, [ownName, familyName], previous?.rejected ?? new Set());
-    const cached = { ...next, marks: source.marks };
+    const cached = { ...next, marks: marksToKeep(next, source.marks) };
     cache.set(dealId, cached);
     return cached;
   }

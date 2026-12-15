@@ -28,12 +28,16 @@ export function readLines(
   };
   const own = new Map(ownNames.map((name): [string, OwnFile] =>
     [name, { complete: true, hash: createHash('sha256'), pending: [] }]));
+  const unreadable: string[] = [];
   for (const name of names) {
     const kind = name.startsWith('docs-') ? 'docs' : name.startsWith('words-') ? 'words' : 'families';
     const source = kind + ':' + (patterns[kind].exec(name)?.[1] ?? name);
     const file = own.get(name);
     const text = readPeerOrOwn(shared, name, file !== undefined);
-    if (text === undefined) continue;
+    if (text === undefined) {
+      unreadable.push(name);
+      continue;
+    }
     if (file) {
       file.complete = !text || text.endsWith('\n');
       file.hash.update(text);
@@ -41,7 +45,7 @@ export function readLines(
     readFileLines(text, name, source, seen, kind);
   }
   const lines = seen.lines.sort((first, second) => compareLines(first.line, second.line));
-  return { lines, rejected: seen.rejected, own };
+  return { lines, rejected: seen.rejected, own, unreadable };
 }
 
 /** One unreadable peer journal never hides the readable ones (#2466); this PC's own file must be readable. */

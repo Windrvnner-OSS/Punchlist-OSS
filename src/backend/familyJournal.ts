@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { sha256 } from '../domain/sha256';
 import { candidatePairKey } from './meaningSearch';
-import { MAX_DATE_MS } from './journalOrder';
+import { MAX_ORDER } from './journalOrder';
 
 const id = z.string().min(1);
 const ids = z.array(id);
@@ -39,7 +39,7 @@ const batch = z.object({
 });
 const header = {
   v: z.literal(1), pc: id, at: id.refine((at) => Number.isFinite(Date.parse(at))),
-  order: z.number().int().safe().max(MAX_DATE_MS).optional(),
+  order: z.number().int().safe().max(MAX_ORDER).optional(),
 };
 
 export type FamilyOutcome = Omit<z.infer<typeof outcome>, 'families'> & {

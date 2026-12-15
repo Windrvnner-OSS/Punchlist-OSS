@@ -1,5 +1,5 @@
-/** No valid time exceeds the largest Date value, so a larger order cannot come from a clock (#2466). */
-export const MAX_DATE_MS = 8.64e15;
+/** Far past any clock time (the largest Date is 8.64e15), leaving room for the next order to be one more (#2466). */
+export const MAX_ORDER = 1e15;
 
 type OrderedLine = { order?: number; at?: string; pc: string };
 

@@ -45,19 +45,23 @@ function fault(operation: string, code?: string): Error {
 
 const { faultAt, modelPath, sharedPath, workerPath } = workerData;
 const originalOpen = fs.openSync;
+const originalReadFile = fs.readFileSync;
 const originalClose = fs.closeSync;
 const originalRead = fs.readSync;
 const originalLink = fs.linkSync;
 let packReads = 0;
 let packFd: number | undefined;
 fs.openSync = (file, flags, mode) => {
-  if (faultAt === 'setup' && file === path.join(modelPath, 'SHA256SUMS')) throw fault('setup');
   const pack = typeof file === 'string' && path.dirname(file) === sharedPath && file.endsWith('.bin');
   if (pack && faultAt === 'read') throw fault('read');
   const fd = originalOpen(file, flags, mode);
   if (pack && faultAt === 'adopt' && ++packReads === 2) packFd = fd;
   return fd;
 };
+fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...args: unknown[]) => {
+  if (faultAt === 'setup' && file === path.join(modelPath, 'SHA256SUMS')) throw fault('setup');
+  return Reflect.apply(originalReadFile, fs, [file, ...args]);
+}) as typeof fs.readFileSync;
 fs.readSync = ((fd: number, ...args: unknown[]) => {
   if (fd === packFd) throw fault('adopt');
   return Reflect.apply(originalRead, fs, [fd, ...args]);

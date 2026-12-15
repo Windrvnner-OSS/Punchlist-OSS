@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { countPages, countWords, wordIndex } from '../../src/backend/wordIndex';
@@ -171,13 +171,32 @@ it('reads the readable peer journals when one peer journal cannot be read', () =
   expect(notes.some(({ what }) => what.includes('words-broken-deal-1.jsonl'))).toBe(true);
 });
 
-it('rejects a peer row whose order cannot be advanced, and still appends locally', () => {
+it('rejects a peer row whose order leaves no room to advance, and still appends locally', () => {
   const { a, b, sharedPath, roomPath } = fixture();
   fill(a, roomPath, 10);
   const row = JSON.parse(peerRow(ids[300], [{ d: ids[300], t: 'permit', n: [1], p: ['permit:1'] }]));
-  row.order = Number.MAX_SAFE_INTEGER;
+  row.order = 8.64e15;
   fs.writeFileSync(path.join(sharedPath, 'words-peer-deal-1.jsonl'), JSON.stringify(row) + '\n');
   expect(b.has(deal, ids[300])).toBe(false);
   b.add(deal, ids[400], countWords('Permit schedule.'));
   expect(b.has(deal, ids[400])).toBe(true);
+});
+
+it('reads a peer journal again after a read failure that left its size and date unchanged', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  installErrorNotes(() => {});
+  fill(a, roomPath, 10);
+  expect(b.has(deal, ids[9])).toBe(true);
+  const peerFile = path.join(sharedPath, 'words-peer-deal-1.jsonl');
+  fs.writeFileSync(peerFile, peerRow(ids[300], [{ d: ids[300], t: 'permit', n: [1], p: ['permit:1'] }]) + '\n');
+  const read = fs.readFileSync;
+  const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (String(file).endsWith('words-peer-deal-1.jsonl')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    return (read as (...args: unknown[]) => unknown)(file, ...rest);
+  }) as typeof fs.readFileSync);
+  expect(b.built(deal)).toBe(true);
+  expect(b.has(deal, ids[300])).toBe(false);
+  spy.mockRestore();
+  expect(b.built(deal)).toBe(true);
+  expect(b.has(deal, ids[300])).toBe(true);
 });

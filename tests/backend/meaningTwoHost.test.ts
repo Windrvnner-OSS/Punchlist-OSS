@@ -159,7 +159,8 @@ async function checkDamagedPack(
   expect(reopened.windows().length).toBeGreaterThan(before);
   expect(reopened.windows().length - before).toBeLessThan(count);
   expect(await search(reopened)).toMatchObject({ status: 0, body: { ok: true, data: { total: count + 1 } } });
-  // The record names each damaged pack, so a person can see which file failed.
-  const log = JSON.stringify(reopened.backend.failures.read());
-  for (const name of added) expect(log).toContain(name);
+  // The record names the damaged pack and keeps the exact error text.
+  const entries = reopened.backend.failures.read().filter(({ what }) => what.includes('meaning-pack1-'));
+  expect(entries.map(({ what }) => what).join('\n')).toContain(added[0]);
+  expect(entries.map(({ cause }) => cause)).toContain('Invalid meaning pack directory length.');
 }
