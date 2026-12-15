@@ -59,6 +59,7 @@ export interface Journal {
 type Observation = Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>;
 type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId'> & {
   clock: () => string;
+  isPurgedDeal?: (dealId: string) => boolean;
 };
 
 export const placeKey = (folder: string, rel: string) => `${folder}\u0000${rel}`;
@@ -339,7 +340,7 @@ function confirmPending(shared: Pick<Folder, 'read'>, cached: JournalCache): boo
 /** Keep the word stream's cursor separate from sightings, which can be read and appended for every document. */
 function wordStream(
   shared: Pick<Folder, 'append' | 'list' | 'read' | 'size' | 'modifiedAt' | 'journalCursor'>,
-  { local, installId, clock }: Omit<JournalOptions, 'shared'>,
+  { local, installId, clock, isPurgedDeal }: Omit<JournalOptions, 'shared'>,
 ) {
   const sharedWords = new Map<string, JournalCache>();
   const localWords = new Map<string, JournalCache>();
@@ -348,6 +349,7 @@ function wordStream(
   const own = (dealId: string) => `words-${installId}-${dealId}-1.jsonl`;
 
   function readWords(dealId: string): ReadonlyMap<string, WordLine> {
+    if (isPurgedDeal?.(dealId)) return new Map();
     const name = own(dealId);
     const before = sharedWords.get(dealId);
     const beforeLocal = localWords.get(dealId);
@@ -375,7 +377,8 @@ function wordStream(
     return words;
   }
 
-  function appendWords(dealId: string, observation: WordObservation): WordLine {
+  function appendWords(dealId: string, observation: WordObservation): WordLine | undefined {
+    if (isPurgedDeal?.(dealId)) return;
     if (!views.has(dealId)) readWords(dealId);
     const line = parseWordLine({ ...observation, ...nextHeader(installId, clock(), orders.get(dealId) ?? -Infinity) });
     const name = own(dealId);
@@ -409,7 +412,7 @@ function lastOrder(cached: JournalCache, name: string, replayed: number): number
   return pending ? journalOrder(pending.line) : replayed;
 }
 
-export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
+export function documentJournal({ shared: folder, local, installId, clock, isPurgedDeal }: JournalOptions) {
   const shared = punchlistJournal(folder);
   const cache = new Map<string, JournalCache>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
@@ -478,7 +481,7 @@ export function documentJournal({ shared: folder, local, installId, clock }: Jou
 
   const read = (dealId: string) => load(dealId, false).journal;
   return {
-    read, append, appendFamily, ...wordStream(shared, { local, installId, clock }),
+    read, append, appendFamily, ...wordStream(shared, { local, installId, clock, isPurgedDeal }),
     goneFromEveryScope: (ids: readonly string[]) => goneFromEveryScope(shared, read, ids),
   };
 }

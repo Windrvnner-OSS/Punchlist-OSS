@@ -9,6 +9,8 @@ import type { MeaningModel } from '../domain/meaningSearch';
 import { beginSha256, type Sha256Digest } from '../domain/sha256';
 import { nodeFolder } from './nodeFolder';
 import { dealFileScope } from './ownFile';
+import type { LockableFolder } from './folder';
+import { wordFileScope } from './wordJournal';
 import { withPublishedFile } from './publishedBytes';
 import { PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
 import type { MeaningFile } from './meaningFile';
@@ -346,5 +348,35 @@ export class MeaningShare {
     this.checkVersion(file, fd, initial);
     strictRecord(fd, entry, this.rowBytes, block, (bytes) => into(vectors(bytes)));
     this.checkVersion(file, fd, initial);
+  }
+}
+
+/** Sweep derived files on purge (including startup replay) and before each indexing pass (#2466). */
+export function sweepPurgedSearch(shared: LockableFolder, local: LockableFolder, dealId: string): void {
+  const scope = dealFileScope(dealId);
+  const wordsMatch = (name: string) => wordFileScope(name) === scope;
+  sweepSearchFiles(local, wordsMatch, dealId);
+  sweepSearchFiles(shared, (name) => wordsMatch(name) || meaningPackScope(name) === scope, dealId);
+}
+
+function meaningPackScope(name: string): string | undefined {
+  return /^meaning-pack1-[^-]+-[^-]+-([A-Za-z0-9_]+)-/.exec(name)?.[1];
+}
+
+function sweepSearchFiles(folder: LockableFolder, matches: (name: string) => boolean, dealId: string): void {
+  let names: string[];
+  try {
+    names = folder.list();
+  } catch (error) {
+    noted(error, `listing search files for purged deal ${dealId}`);
+    return;
+  }
+  for (const name of names) {
+    if (!matches(name)) continue;
+    try {
+      folder.remove(name);
+    } catch (error) {
+      noted(error, `removing search file ${name} for purged deal ${dealId}`);
+    }
   }
 }

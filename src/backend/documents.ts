@@ -190,6 +190,9 @@ export interface DocumentsOptions {
   keeper: StoreKeeper;
   /** Called when a run indexes a deal's folders. The app starts no check from it. */
   onIndexed?: (dealId: string) => void;
+  beforeIndex?: () => void;
+  isPurgedDeal?: (dealId: string) => boolean;
+  sweepPurgedSearch?: (dealId: string) => void;
   /** this PC's index of every word in each document; without it documents are found by their most-used words only */
   index?: WordIndex;
   meaning?: MeaningSearch;
@@ -286,6 +289,14 @@ function indexingConcurrency(options: DocumentsOptions): number {
     }
   }
   return Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+}
+
+function startIndexPass(options: DocumentsOptions, dealId: string, run: () => Promise<void>): Promise<void> {
+  return withoutSignInRequest(async () => {
+    options.beforeIndex?.();
+    options.index?.built(dealId);
+    await run();
+  });
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
@@ -1442,6 +1453,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
   const meaning = new DocumentMeaning({
     search: o.meaning,
+    isPurgedDeal: o.isPurgedDeal,
+    sweepPurgedSearch: o.sweepPurgedSearch,
     attachments,
     inventory: (dealId) => [...records(dealId).values()].filter(onDeal(dealId)),
     folders: o.folders,
@@ -1655,10 +1668,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       };
       brokeWhy.delete(dealId);
       jobs.set(dealId, job);
-      job.run = withoutSignInRequest(async () => {
-        o.index?.built(dealId);
-        await run(dealId, job);
-      }).catch(async (error) => {
+      job.run = startIndexPass(o, dealId, () => run(dealId, job)).catch(async (error) => {
         if (!job.done) await meaning.end();
         if (jobs.get(dealId) === job) jobs.delete(dealId);
         if (error instanceof Broken) brokeWhy.set(dealId, errorText(error));

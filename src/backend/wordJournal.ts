@@ -35,3 +35,10 @@ export type WordObservation = { kind: 'words'; docId: string; pages: IndexLine[]
 export function parseWordLine(value: unknown): WordLine {
   return wordLine.parse(value);
 }
+
+// Install IDs are single tokens or UUIDs. Read the scope before the segment and any conflict-copy suffix.
+const wordFile = /^words-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[^-]+)-([A-Za-z0-9_]+)-/;
+
+export function wordFileScope(name: string): string | undefined {
+  return wordFile.exec(name)?.[1];
+}

@@ -199,8 +199,7 @@ export function wordIndex(journal: WordJournal): WordIndex {
         p: pages.map((p) => [...p.counts].map(([w, n]) => `${w}:${n}`).join(' ')),
       };
       const index = loaded(dealId);
-      journal.appendWords(dealId, { kind: 'words', docId, pages: [line] });
-      index.put(line);
+      if (journal.appendWords(dealId, { kind: 'words', docId, pages: [line] })) index.put(line);
     },
     score(dealId, q, docs, namedOnly = false) {
       const pages = refresh(dealId);

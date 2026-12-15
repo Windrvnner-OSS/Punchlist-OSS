@@ -63,6 +63,7 @@ export interface LogRepositoryOptions {
   /** the person at this PC, for changes that carry no history entry of their own */
   user: () => string;
   clock?: () => string;
+  onPurge?: (dealId: string) => void;
   newId?: () => string;
   /** a change file this big is finished with and the next one started (default 1 MB) */
   segmentBytes?: number;
@@ -251,7 +252,7 @@ export class LogRepository implements Repository {
   private ownLines = new Set<string>();
   /** per deal (or `_`): the number of the file this copy is appending to, and that file's size */
   private segment = new Map<string, { n: number; size: number }>();
-  private view = new Combined();
+  private readonly view = new Combined((dealId) => this.o.onPurge?.(dealId));
   private seq = 0;
   private read = new Map<string, number | JournalCursor>();
   private ops: Journal;
@@ -968,6 +969,14 @@ export class LogRepository implements Repository {
   private hadOf(dealId: string): Had[] {
     return this.view.filedUnder(dealId).map(({ kind, id }) => ({ kind, id, versions: this.view.state(kind, id, true).heads.map((v) => (v.del ? null : v.data)) }));
   }
+  purgedDeals(): string[] {
+    return this.view.purgedDeals();
+  }
+
+  isPurgedDeal(dealId: string): boolean {
+    return this.view.isPurgedDeal(dealId);
+  }
+
   async sync(): Promise<Result<SyncState>> { this.refresh(); return ok(this.syncNow()); }
   async seen(dealId?: string): Promise<Result<Seen>> {
     const observed = this.view.seenNow();

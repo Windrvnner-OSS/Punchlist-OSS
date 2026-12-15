@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import type { DocRecord, Listed } from './documents';
 import { insideRoot } from './insideRoot';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
-import type { MeaningSearch } from './meaningSearch';
+import type { MeaningCoverage, MeaningSearch } from './meaningSearch';
 import { ATTACHED } from './roomPath';
 import { noted } from '../ports/errorNotes';
 
@@ -15,6 +15,8 @@ type ReadFolder = { folder: { path: string }; files: Listed[]; shut: string[] };
 
 interface Options {
   search?: MeaningSearch;
+  isPurgedDeal?: (dealId: string) => boolean;
+  sweepPurgedSearch?: (dealId: string) => void;
   attachments: string;
   inventory(dealId: string): DocRecord[];
   folders(dealId: string): Promise<string[]>;
@@ -96,7 +98,7 @@ export class DocumentMeaning {
     const sameFolders = !current || (current.length === folders.size && current.every((folder) => folders.has(folder)));
     try {
       const docs = inventory(dealId);
-      await search.cover(dealId, {
+      await this.cover(search, dealId, {
         docIds: docs.map((doc) => doc.docId),
         unreadableIds,
         completeListing: sameFolders && listed.size === folders.size
@@ -105,6 +107,16 @@ export class DocumentMeaning {
     } catch (error) {
       noted(error, 'covering the documents for search');
       // Keep the published index and retry coverage on the next ordinary look.
+    }
+  }
+
+  private async cover(search: MeaningSearch, dealId: string, coverage: MeaningCoverage): Promise<void> {
+    if (this.options.isPurgedDeal?.(dealId)) return;
+    try {
+      await search.cover(dealId, coverage);
+    } finally {
+      // A cover already sent to the worker can finish after this PC applies a purge.
+      if (this.options.isPurgedDeal?.(dealId)) this.options.sweepPurgedSearch?.(dealId);
     }
   }
 
