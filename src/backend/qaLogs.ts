@@ -3,6 +3,7 @@
  * without the app. The app reads the current log, applies its edits and reads the result back to check that
  * nothing else changed. It archives the old version before saving the updated log (qaLogFolder).
  */
+import { type EditClaim, type EditLocks } from './qaLogEditLock';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,7 +116,11 @@ async function prepareLogEdit(
   }
 }
 
-type LogFileOptions = { convert?: Converter; now?: () => Date; storageRoots?: readonly string[] };
+type LogFileOptions = {
+  convert?: Converter; now?: () => Date; storageRoots?: readonly string[];
+  /** #2451: A save holds the edit lock from before it prepares the edit until it has published. */
+  locks?: EditLocks;
+};
 
 /** #2108: Reading can restore a displaced copy, so all workbook operations use the same guard. */
 function logStorageProblem(o: LogFileOptions, folder: string, file: string) {
@@ -152,11 +157,12 @@ function createLogFile(o: LogFileOptions, req: Parameters<NonNullable<QaLogFiles
 /** Save only while the destination remains outside app storage after conversion. */
 function publishLogEdit(
   o: LogFileOptions, req: Parameters<QaLogFiles['save']>[0], bytes: Uint8Array, baseBytes: Uint8Array,
+  claim?: EditClaim,
 ) {
   const overlap = logStorageProblem(o, req.folder, req.file);
   if (overlap) return overlap;
   const at = o.now?.() ?? new Date();
-  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes });
+  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes, claim });
   return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
 }
 
@@ -295,26 +301,44 @@ async function saveCsvAsWorkbook(
   }
   // The CSV may have been saved while the workbook was made: its cells must be read again, so nothing is published.
   const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
-  if (live !== req.stamp) return ok({ status: 'later' as const });
+  if (live !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
   const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
   const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
   return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
 }
 
+/** #2451: Hold the edit lock for the whole save, and give it back whatever the outcome. */
 async function saveQaLog(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
 ) {
   const file = logPlace(o, req.folder, req.file);
   if (!file.ok) return file;
+  const held = o.locks?.acquire(req.folder, req.file);
+  if (held?.status === 'busy') {
+    const by = held.by ? { by: held.by } : {};
+    return ok({ status: 'later' as const, reason: 'busy' as const, ...by });
+  }
+  const claim = held?.claim;
+  try {
+    return await saveHeldQaLog(o, conv, sheets, { req, at: file.value, claim });
+  } finally {
+    if (claim) o.locks?.release(claim);
+  }
+}
+
+async function saveHeldQaLog(
+  o: LogFileOptions, conv: Converter, sheets: LogSheets,
+  { req, at, claim }: { req: Parameters<QaLogFiles['save']>[0]; at: string; claim?: EditClaim },
+) {
   const work = makeStagingFolder(os.tmpdir());
   try {
     const ext = path.extname(req.file);
     const base = path.join(work, `base${ext}`);
     const baseBytes = readLogSnapshot(req.folder, req.file, () => {
-      fs.copyFileSync(file.value, base);
+      fs.copyFileSync(at, base);
       return fs.readFileSync(base);
     });
-    if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
+    if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
 
     if (/\.csv$/i.test(ext)) return await saveCsvAsWorkbook(o, conv, sheets, { req, base, work });
     const direct = directXlsx(ext, baseBytes);
@@ -327,7 +351,7 @@ async function saveQaLog(
     const wrong = await checkConvertedLog(sheets, base, out, baseBytes, bytes, sheet, req.steps);
     if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
-    return publishLogEdit(o, req, bytes, baseBytes);
+    return publishLogEdit(o, req, bytes, baseBytes, claim);
   } catch (error) {
     return saveFailure(req, error);
   } finally {

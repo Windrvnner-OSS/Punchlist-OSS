@@ -1,0 +1,248 @@
+// @vitest-environment node
+// #2451: A save holds the edit lock from before it prepares the edit until it has published, and checks it twice.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Converter } from '../../src/backend/convert';
+import { editLocks, type EditLockOptions } from '../../src/backend/qaLogEditLock';
+import { excelOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
+import { sha256 } from '../../src/backend/qaLogFolder';
+import { nodeQaLogs } from '../../src/backend/qaLogs';
+import { CSV_SHEET, type Sheet } from '../../src/domain/sheets';
+
+let root: string;
+let folder: string;
+let scratch: string;
+let was: string | undefined;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'open-check-'));
+  folder = path.join(root, 'share');
+  scratch = path.join(root, 'tmp');
+  fs.mkdirSync(folder);
+  fs.mkdirSync(scratch);
+  was = process.env.TMPDIR;
+  process.env.TMPDIR = scratch; // the save's working folder lands here, so a leak can be seen
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  if (was === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = was;
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+const lockOptions = (): EditLockOptions => ({
+  intentDir: path.join(root, 'intents'),
+  user: 'me',
+  host: 'pc1',
+  profile: 'file:///profile-a',
+});
+const LOG = 'Log.xlsx';
+const HEADER = ['No', 'Question', 'Answer'];
+const BEFORE: Sheet['grid'] = [HEADER, ['1', 'Who?', '']];
+const AFTER: Sheet['grid'] = [HEADER, ['1', 'Who?', 'Me']];
+const STEPS = [{ kind: 'cell' as const, row: 1, col: 2, value: 'Me' }];
+const sidecars = (names: string[]) => names.filter((name) => name.startsWith('~$') || name.startsWith('.~lock.'));
+const here = () => sidecars(fs.readdirSync(folder)).sort();
+const intentFiles = () => {
+  const dir = lockOptions().intentDir;
+  return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+};
+
+/** A converter that reads and edits no real workbook: the file named out* shows the edited cells. */
+function stubConverter(during: () => Promise<void> | void = () => undefined, csv = false) {
+  const calls = { edit: 0, sheets: 0, workbook: 0 };
+  const convert = Object.assign(() => Promise.reject(new Error('no pages')), {
+    id: 'stub',
+    async sheets(file: string): Promise<Sheet[]> {
+      calls.sheets++;
+      const grid = path.basename(file).startsWith('out') ? AFTER : BEFORE;
+      return [{ name: csv ? CSV_SHEET : 'Log', grid }];
+    },
+    async edit() {
+      calls.edit++;
+      await during();
+      return new Uint8Array(Buffer.from('edited workbook'));
+    },
+    async workbook() {
+      calls.workbook++;
+      await during();
+      return new Uint8Array(Buffer.from('new workbook'));
+    },
+  }) as unknown as Converter;
+  return { calls, convert };
+}
+
+const content = (file: string) => (file.endsWith('.csv') ? 'No,Question,Answer\r\n1,Who?,\r\n' : 'original workbook');
+
+function logIn(file = LOG) {
+  fs.writeFileSync(path.join(folder, file), content(file));
+  const sheet = file.endsWith('.csv') ? CSV_SHEET : 'Log';
+  return { folder, file, sheet, steps: STEPS, stamp: sha256(fs.readFileSync(path.join(folder, file))) };
+}
+
+function service(convert: Converter, locks = editLocks(lockOptions())) {
+  return { locks, logs: nodeQaLogs({ convert, locks, now: () => new Date(2026, 0, 5, 9, 7) }) };
+}
+
+const scratchLeft = () => fs.readdirSync(scratch);
+const liveBytes = (file = LOG) => fs.readFileSync(path.join(folder, file), 'utf8');
+
+describe('an early busy log', () => {
+  it('skips every preparation when a foreign owner file is present', async () => {
+    const request = logIn();
+    fs.writeFileSync(path.join(folder, `~$${LOG}`), excelOwnerBytes('sam'));
+    const { convert, calls } = stubConverter();
+    const result = await service(convert).logs.save(request);
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
+    expect(calls).toEqual({ edit: 0, sheets: 0, workbook: 0 });
+    expect(scratchLeft()).toEqual([]);
+    expect(liveBytes()).toBe('original workbook');
+  });
+
+  it('names nobody for an unreadable-name owner file and calls a changed stamp a conflict', async () => {
+    const request = logIn();
+    fs.writeFileSync(path.join(folder, `.~lock.${LOG}#`), '');
+    const { logs } = service(stubConverter().convert);
+    expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
+    fs.rmSync(path.join(folder, `.~lock.${LOG}#`));
+    const stale = { ...request, stamp: sha256(Buffer.from('something else')) };
+    expect(await logs.save(stale)).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
+    expect(here()).toEqual([]);
+  });
+});
+
+describe('a late busy log', () => {
+  it('stops at the save entry when the converter lets another program open the log', async () => {
+    const request = logIn();
+    const { convert, calls } = stubConverter(() => {
+      fs.writeFileSync(path.join(folder, `.~lock.${LOG}#`), ',sam,pc2,05.01.2026 09:00,file:///x;');
+    });
+    const result = await service(convert).logs.save(request);
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
+    expect(calls.edit).toBe(1);
+    expect(liveBytes()).toBe('original workbook');
+    expect(fs.readdirSync(folder).sort()).toEqual([`.~lock.${LOG}#`, LOG]);
+    expect(scratchLeft()).toEqual([]);
+    expect(here()).toEqual([`.~lock.${LOG}#`]);
+  });
+
+  it('stops before the live workbook moves when an owner file appears between stage and move', async () => {
+    const request = logIn();
+    const real = fs.readdirSync;
+    let injected = false;
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, ...rest: unknown[]) => {
+      if (!injected && String(dir) === folder) {
+        injected = true;
+        fs.writeFileSync(path.join(folder, `.~lock.${LOG}#`), ',sam,pc2,05.01.2026 09:00,file:///x;');
+      }
+      return (real as (...args: unknown[]) => unknown)(dir, ...rest);
+    }) as typeof fs.readdirSync);
+    const result = await service(stubConverter().convert).logs.save(request);
+    vi.restoreAllMocks();
+    expect(injected).toBe(true);
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
+    expect(liveBytes()).toBe('original workbook');
+    expect(fs.readdirSync(folder).sort()).toEqual([`.~lock.${LOG}#`, LOG]);
+    expect(scratchLeft()).toEqual([]);
+  });
+
+  it('treats our own owner file replaced by someone else as busy', async () => {
+    const request = logIn();
+    const { convert } = stubConverter(() => {
+      fs.writeFileSync(path.join(folder, `~$${LOG}`), excelOwnerBytes('sam'));
+    });
+    const result = await service(convert).logs.save(request);
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
+    expect(liveBytes()).toBe('original workbook');
+    expect(fs.readFileSync(path.join(folder, `~$${LOG}`))).toEqual(excelOwnerBytes('sam'));
+  });
+});
+
+describe('our own claim', () => {
+  it('is visible to the archive and the publication, and gone afterwards', async () => {
+    const request = logIn();
+    const seen: string[][] = [];
+    const { convert } = stubConverter(() => { seen.push(here()); });
+    const { logs, locks } = service(convert);
+    const result = await logs.save(request);
+    expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(seen).toEqual([[`~$${LOG}`]]);
+    expect(liveBytes()).toBe('edited workbook');
+    expect(here()).toEqual([]);
+    expect(intentFiles()).toEqual([]);
+    expect(locks.active(folder, LOG)).toBeUndefined();
+  });
+
+  it('is released after a failure is thrown', async () => {
+    const request = logIn();
+    const { convert } = stubConverter(() => { throw new Error('converter crashed'); });
+    const { logs, locks } = service(convert);
+    const result = await logs.save(request);
+    expect(result).toMatchObject({ ok: false });
+    expect(here()).toEqual([]);
+    expect(locks.active(folder, LOG)).toBeUndefined();
+    expect(scratchLeft()).toEqual([]);
+  });
+
+  it('keeps a second deal that links the same workbook out while the first one saves', async () => {
+    const request = logIn();
+    const gate = Promise.withResolvers<void>();
+    const { convert } = stubConverter(() => gate.promise);
+    const { logs } = service(convert);
+    const first = logs.save(request);
+    await vi.waitFor(() => expect(here()).toEqual([`~$${LOG}`]));
+    expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'me' } });
+    gate.resolve();
+    expect(await first).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(here()).toEqual([]);
+  });
+});
+
+describe('reading never locks', () => {
+  it('writes no owner file for a stamp, a read or a settle', async () => {
+    const request = logIn();
+    const { logs } = service(stubConverter().convert);
+    const at = { folder, file: LOG };
+    await logs.stamp(at);
+    await logs.read(at, { sheet: 'Log', headerRow: 1 });
+    await logs.settle?.({ ...at, kept: [] });
+    expect(here()).toEqual([]);
+    expect(intentFiles()).toEqual([]);
+    expect(request.stamp).toBe(sha256(fs.readFileSync(path.join(folder, LOG))));
+  });
+});
+
+describe('the owner file by extension', () => {
+  it.each([
+    ['Log.xlsx', '~$Log.xlsx'],
+    ['Log.xlsm', '~$Log.xlsm'],
+    ['Log.xls', '.~lock.Log.xls#'],
+    ['Log.ods', '.~lock.Log.ods#'],
+    ['Log.csv', '.~lock.Log.csv#'],
+  ])('%s is written under %s while the save works', async (file, sidecar) => {
+    const request = logIn(file);
+    const seen: string[][] = [];
+    const { convert } = stubConverter(() => { seen.push(here()); }, file.endsWith('.csv'));
+    const result = await service(convert).logs.save(request);
+    expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(seen).toEqual([[sidecar]]);
+    expect(here()).toEqual([]);
+  });
+});
+
+describe('a crash', () => {
+  it('leaves a claim that a fresh service in the same intent folder takes over at once', async () => {
+    const request = logIn();
+    const crashed = editLocks(lockOptions());
+    expect(crashed.acquire(folder, LOG).status).toBe('held');
+    expect(here()).toEqual([`~$${LOG}`]);
+    const started = Date.now();
+    const { logs } = service(stubConverter().convert, editLocks(lockOptions()));
+    expect(await logs.save(request)).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(here()).toEqual([]);
+  });
+});
