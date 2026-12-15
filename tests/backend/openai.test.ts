@@ -13,7 +13,6 @@ import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
 import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
 import { planServer, type Plan } from './chatgptStandIn';
-import { expectOk } from '../expectOk';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
