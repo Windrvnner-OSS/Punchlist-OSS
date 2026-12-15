@@ -413,7 +413,8 @@ function replayWords(
 function nextHeader(pc: string, at: string, replayed: number) {
   const time = Date.parse(at);
   // The journal's replay order survives a clock correction. Keep the observed time for expiry.
-  const order = Math.max(time, replayed + 1);
+  // At the largest safe order, ties use the existing PC ID comparison.
+  const order = Math.max(time, Math.min(replayed, Number.MAX_SAFE_INTEGER - 1) + 1);
   return { v: 1 as const, pc, at, ...(order > time ? { order } : {}) };
 }
 

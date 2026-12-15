@@ -172,15 +172,31 @@ it('reads the readable peer journals when one peer journal cannot be read', () =
   expect(notes.some(({ what }) => what.includes('words-broken-deal-1.jsonl'))).toBe(true);
 });
 
-it('rejects a peer row whose order leaves no room to advance, and still appends locally', () => {
+it.each([
+  ['the largest safe order', { order: Number.MAX_SAFE_INTEGER }, Number.MAX_SAFE_INTEGER],
+  ['one below the largest safe order', { order: Number.MAX_SAFE_INTEGER - 1 }, Number.MAX_SAFE_INTEGER],
+  ['the latest date without an order', { at: '+275760-09-13T00:00:00.000Z' }, 8_640_000_000_000_001],
+] as const)('replays word counts appended after %s', (_case, header, expectedOrder) => {
   const { a, b, sharedPath, roomPath } = fixture();
-  fill(a, roomPath, 10);
-  const row = JSON.parse(peerRow(ids[300], [{ d: ids[300], t: 'permit', n: [1], p: ['permit:1'] }]));
-  row.order = 8.64e15;
-  fs.writeFileSync(path.join(sharedPath, 'words-peer-deal-1.jsonl'), JSON.stringify(row) + '\n');
-  expect(b.has(deal, ids[300])).toBe(false);
-  b.add(deal, ids[400], countWords('Permit schedule.'));
-  expect(b.has(deal, ids[400])).toBe(true);
+  fill(a, roomPath, 200);
+  const target = ids[300];
+  const invalid = ids[301];
+  const rows = [target, invalid].map((id) =>
+    JSON.parse(peerRow(id, [{ d: id, t: 'turbine', n: [1], p: ['turbine:1'] }])));
+  fs.writeFileSync(path.join(sharedPath, 'words-peer-deal-1.jsonl'), [
+    JSON.stringify({ ...rows[0], ...header }),
+    JSON.stringify({ ...rows[1], order: Number.MAX_SAFE_INTEGER + 1 }),
+    '',
+  ].join('\n'));
+  expect(b.has(deal, target)).toBe(true);
+  expect(b.has(deal, invalid)).toBe(false);
+  const updated = 'order' in header && expectedOrder === header.order ? ids[400] : target;
+  b.add(deal, updated, countWords('Permit schedule.'));
+  const written = JSON.parse(fs.readFileSync(path.join(sharedPath, 'words-b-deal-1.jsonl'), 'utf8'));
+  expect(written.order).toBe(expectedOrder);
+  expect(a.score(deal, query, docs).get(updated)).toBeGreaterThan(0);
+  expect(b.score(deal, query, docs).get(updated)).toBeGreaterThan(0);
+  expect(a.has(deal, invalid)).toBe(false);
 });
 
 it('reads a peer journal again after a read failure that left its size and date unchanged', () => {

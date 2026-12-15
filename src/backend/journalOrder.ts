@@ -1,6 +1,3 @@
-/** Far past any clock time (the largest Date is 8.64e15), leaving room for the next order to be one more (#2466). */
-export const MAX_ORDER = 1e15;
-
 type OrderedLine = { order?: number; at?: string; pc: string };
 
 /** A conversation counter is not a timestamp. Invalid counters cannot advance the stream. */

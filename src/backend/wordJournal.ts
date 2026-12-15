@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { IndexLine } from './pageIndex';
-import { MAX_ORDER } from './journalOrder';
 import { dealFileScope, dealFiles } from './ownFile';
 
 const id = z.string().min(1);
@@ -27,7 +26,7 @@ const indexLine = z.object({
 
 const wordLine = z.object({
   v: z.literal(1), pc: id, at: id.refine((at) => Number.isFinite(Date.parse(at))),
-  order: z.number().int().safe().max(MAX_ORDER).optional(),
+  order: z.number().int().safe().optional(),
   kind: z.literal('words'), docId: id, pages: z.array(indexLine).length(1),
 }).refine(({ docId, pages }) => pages.every((page) => page.d === docId), 'Invalid word document id');
 
