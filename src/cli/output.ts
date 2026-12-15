@@ -160,6 +160,15 @@ function statusTextOf(data: unknown): string[] {
   return textOf({ ...data, interrupted });
 }
 
+/** #2451: the editor a waiting Q&A log save is blocked by, from `log` (`waitingBy`) or `log --retry` (`by`). */
+function logWaitingLine(data: unknown): string[] {
+  const { state, waitingBy, by } = (data ?? {}) as { state?: unknown; waitingBy?: unknown; by?: unknown };
+  // While a retry runs (`updating`) the name is from the earlier attempt, so it is not shown.
+  const name = state === undefined || state === 'waiting' ? waitingBy ?? by : undefined;
+  if (typeof name !== 'string' || name === '') return [];
+  return [`The Q&A log is locked for editing by ${escapeLine(name)}. Punchlist will retry the save.`];
+}
+
 /** Use command-specific text where the data has a more useful plain-language form. */
 function commandText(command: string, outcome: ActionOutcome, undoable: boolean): string[] {
   if (command === 'status' && outcome.kind === 'action') return statusTextOf(outcome.data);
@@ -169,6 +178,7 @@ function commandText(command: string, outcome: ActionOutcome, undoable: boolean)
   if (command === 'questions' && outcome.kind === 'action' && !isPage(outcome.data)) {
     return questionTextOf(outcome.data as Question);
   }
+  if (command === 'log' && outcome.kind === 'action') return [...logWaitingLine(outcome.data), ...textOf(outcome.data)];
   if (command === 'stop drafting' && outcome.kind === 'action') {
     const stop = outcome.data as { outcome: 'stopped'; dealId: string };
     if (stop.outcome === 'stopped') return [escapeLine(`Stopping Draft All for deal ${stop.dealId}`)];
