@@ -317,7 +317,8 @@ export class StoreKeeper {
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
       const confirmed = await presentWanted(eligible,
         (doc) => !doc.confirmAtDispatch || !this.kept.has(this.key(doc)), missing);
-      const checkedForUpload = new Set(confirmed.filter((doc) => !this.kept.has(this.key(doc))).map((doc) => doc.docId));
+      const unstored = confirmed.filter((doc) => !this.kept.has(this.key(doc)));
+      const checkedForUpload = new Set(unstored.map((doc) => doc.docId));
       await this.settlePeerCopies(confirmed, model);      // only the documents this call will send, as confirmed above
       // after settling: a peer copy found gone is now a document to upload, and the size guard judges it
       const present = this.withoutOversized(confirmed, onFailure);
