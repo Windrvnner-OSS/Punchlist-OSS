@@ -31,6 +31,8 @@ export function joinSections({ preamble, sections }: Sections): string {
   return preamble + sections.map(({ heading, text, eol }) => `## ${heading}${eol}${text}`).join('');
 }
 
+/** A body ends its last line, so the next heading starts on a line of its own. */
+const closed = (body: string) => (/[\r\n]$/.test(body) ? body : `${body}\n`);
 const refuse = (reason: string): SectionResult => ({ ok: false, reason });
 const startsSection = (body: string) => memoryLines(body).some((line, at) => at % 2 === 0 && HEADING.test(line));
 
@@ -61,7 +63,7 @@ export function replaceSection(text: string, target: Target, body: string): Sect
   const bad = badBody(body);
   if (bad) return refuse(bad);
   return edit(text, target, (held) => {
-    held.text = body;
+    held.text = closed(body);
     return undefined;
   });
 }
@@ -88,10 +90,10 @@ export function addSection(text: string, heading: string, body: string): Section
   if (bad) return refuse(bad);
   const parts = splitSections(text);
   const held = parts.sections.find((one) => one.heading === heading);
-  if (held) return held.text === body ? { ok: true, text } : refuse(`A section "${heading}" exists`);
+  if (held) return held.text === closed(body) ? { ok: true, text } : refuse(`A section "${heading}" exists`);
   const last = parts.sections.at(-1);
   if (last && !/[\r\n]$/.test(last.text)) last.text += '\n';
   if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += '\n';
-  parts.sections.push({ heading, text: body, eol: '\n' });
+  parts.sections.push({ heading, text: closed(body), eol: '\n' });
   return { ok: true, text: joinSections(parts) };
 }

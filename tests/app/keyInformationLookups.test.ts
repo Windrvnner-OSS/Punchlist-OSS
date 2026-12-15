@@ -16,7 +16,7 @@ const party = { role: 'Target', name: 'Proseware', sources: [
 ] };
 
 function services() {
-  const keyInformation = vi.fn(async () => ok({ sent: 1, parties: [party], details: '' }));
+  const keyInformation = vi.fn(async () => ok({ sent: 1, parties: [party], operations: [] }));
   const list = async () => ok(Array.from({ length: 120 }, (_, index) => ({
     docId: `doc_${index}`, name: `Room document ${index}.pdf`, folder: '', pages: 1,
   })));
@@ -64,8 +64,10 @@ it('returns a fresh result for a lookup asked while another is running', async (
   const hooks = services();
   const entered = gate<void>();
   const release = gate<void>();
-  const firstReply = { sent: 1, parties: [party], details: '' };
-  const secondReply: KeyInformationResult = { sent: 1, parties: [], details: 'The purchase price is $2 million.' };
+  const firstReply = { sent: 1, parties: [party], operations: [] };
+  const secondReply: KeyInformationResult = {
+    sent: 1, parties: [], operations: [{ action: 'add', heading: 'Price', text: 'The purchase price is $2 million.\n' }],
+  };
   const keyInformation = vi.fn(async () => ok(secondReply)).mockImplementationOnce(async () => {
     entered.resolve();
     await release.promise;

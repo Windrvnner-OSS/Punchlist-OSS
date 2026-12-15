@@ -3,8 +3,12 @@ import {
   withPartyRole,
 } from '../../domain/dealMemory';
 import type { Deal, Source } from '../../domain/model';
+import {
+  addSection, removeSection, renameSection, replaceSection, splitSections, type SectionResult,
+} from '../../domain/memorySections';
 import { namesMatch } from '../../domain/names';
-import type { KeyInformationResult } from '../../ports';
+import type { KeyInformationResult, SectionOperation, ShownSection } from '../../ports';
+import { LOOKUP_NOTES } from '../keyInformationStatus';
 import { headerFill, partyLine, replaceTopic } from './dealMemory';
 
 type Proposal = KeyInformationResult['parties'][number];
@@ -72,26 +76,40 @@ function addParties(deal: Deal, parties: Proposal[]) {
   return { next, skipped };
 }
 
-/**
- * Marks each lookup's text in the details topic without competing with the reply's own Markdown headings: the reply is
- * kept as it came, and a visible heading here would stand directly above its first one.
- */
-const DETAILS_HEADING = '<!-- Key information lookup -->\n\n';
-const SECTION_BREAK = `\n\n${DETAILS_HEADING}`;
-
-function appendDetails(deal: Deal, details: string, skipped: string[]): Deal['memory'] {
-  const body = [details.trim() ? details : '', skipped.join('\n')].filter(Boolean).join('\n\n');
-  if (!body) return deal.memory;
-  const original = memoryText(deal, DETAILS_TOPIC);
-  const bounded = `\n\n${original}${SECTION_BREAK}`;
-  if (bounded.includes(SECTION_BREAK + body + SECTION_BREAK)) return deal.memory;
-  const text = original ? original + SECTION_BREAK + body : DETAILS_HEADING + body;
-  return replaceTopic(deal.memory, DETAILS_TOPIC, text);
+/** The current details sections under neutral handles, for the lookup to name them in its reply (#1739). */
+export function shownDetails(deal: Deal): ShownSection[] {
+  return splitSections(memoryText(deal, DETAILS_TOPIC)).sections
+    .map(({ heading, text }, index) => ({ handle: `s${index + 1}`, heading, text }));
 }
 
-/** Append the lookup to current memory without taking over a person's notes or filled fields. */
+function applyOne(text: string, operation: SectionOperation): SectionResult {
+  switch (operation.action) {
+    case 'add': return addSection(text, operation.heading, operation.text);
+    case 'replace': return replaceSection(text, operation, operation.text);
+    case 'rename': return renameSection(text, operation, operation.newHeading);
+    case 'remove': return removeSection(text, operation);
+  }
+}
+
+/** Apply each operation in order. One that is refused is named and the others still apply (#1739). */
+function applySections(deal: Deal, operations: SectionOperation[]) {
+  const original = memoryText(deal, DETAILS_TOPIC);
+  const refused: string[] = [];
+  let text = original;
+  for (const operation of operations) {
+    const done = applyOne(text, operation);
+    if (done.ok) text = done.text;
+    else refused.push(`Not applied: ${operation.action} "${operation.heading}": ${done.reason}`);
+  }
+  const memory = text === original ? deal.memory : replaceTopic(deal.memory, DETAILS_TOPIC, text);
+  return { memory, refused };
+}
+
+/** Update current memory in place without taking over a person's notes or filled fields. */
 export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const { next, skipped } = addParties(deal, reply.parties);
-  const memory = appendDetails(next, reply.details, skipped);
-  return { memory, counterparty: next.counterparty, target: next.target };
+  const named = (reply.refused ?? []).map((reason) => `Not applied: ${reason}`);
+  const { memory, refused } = applySections(next, reply.operations);
+  const notes = [...skipped, ...named, ...refused];
+  return { memory, counterparty: next.counterparty, target: next.target, error: notes.length ? LOOKUP_NOTES + notes.join('; ') : '' };
 }

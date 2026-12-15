@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { DealId, Source, type Deal } from '../../domain/model';
 import { fail, notFound, ok, type Result } from '../../domain/result';
-import type { KeyInformationResult, Services } from '../../ports';
+import type { KeyInformationResult, Services, ShownSection } from '../../ports';
 import { define, type Plan, type PlanCtx } from '../command';
 import { recordFailure } from '../failureLog';
 import { settled } from '../settled';
 import type { State } from '../state';
 import { EditDeal } from './deals';
-import { keyInformationMemory } from './keyInformationMemory';
+import { keyInformationMemory, shownDetails } from './keyInformationMemory';
 import { cutByStop } from '../../backend/stopped';
 
 export const lookupTarget = z.object({ dealId: DealId.describe('The deal whose key information to look up') });
@@ -20,7 +20,13 @@ const lookupReply = z.object({
     sources: z.array(Source).describe('The documents and quotes the party was found in'),
     reason: z.string().optional().describe('Why the party was kept or left out'),
   })).describe('The deal parties the lookup found'),
-  details: z.string().describe('The deal details the lookup found'),
+  operations: z.array(z.discriminatedUnion('action', [
+    z.object({ action: z.literal('add'), heading: z.string(), text: z.string() }),
+    z.object({ action: z.literal('replace'), heading: z.string(), shown: z.string(), text: z.string() }),
+    z.object({ action: z.literal('rename'), heading: z.string(), shown: z.string(), newHeading: z.string() }),
+    z.object({ action: z.literal('remove'), heading: z.string(), shown: z.string() }),
+  ])).describe('The changes to the deal details sections, each naming the section and the text it was read as'),
+  refused: z.array(z.string()).optional().describe('Operations of the reply that could not be mapped to a section'),
 });
 
 const appliedInput = lookupTarget.extend({
@@ -38,10 +44,10 @@ const appliedInput = lookupTarget.extend({
 const STOPPED = Symbol('stopped');
 
 async function readKeyInformation(
-  services: Services, dealId: string,
+  services: Services, dealId: string, shown: ShownSection[],
 ): Promise<Result<KeyInformationResult> | typeof STOPPED> {
   const { ai } = services;
-  const result = await settled(() => ai.keyInformation?.(dealId)
+  const result = await settled(() => ai.keyInformation?.({ dealId, shown })
     ?? Promise.resolve(fail({ kind: 'failed', message: 'Key information lookup is unavailable' })));
   if (result.ok) return result;
   if (cutByStop(result)) return STOPPED;
@@ -66,6 +72,7 @@ export const RequestKeyInformation = define({
   plan(state, { dealId }) {
     const deal = Object.hasOwn(state.deals, dealId) ? state.deals[dealId] : undefined;
     if (!deal) return fail(notFound('Deal not found', dealId));
+    const shown = shownDetails(deal);
     return ok({
       dealId,
       // The read itself takes no revision. The reply is applied against the current deal.
@@ -73,7 +80,7 @@ export const RequestKeyInformation = define({
       upserts: [],
       audit: [],
       effect: async (services) => {
-        const outcome = await readKeyInformation(services, dealId);
+        const outcome = await readKeyInformation(services, dealId, shown);
         // #2009: a lookup the host's stop ended writes nothing: it stays due and is asked again
         if (outcome === STOPPED) return null;
         return { command: ApplyKeyInformation.name, input: { dealId, previousLookupAt: deal.keyInfoAt, outcome } };
@@ -99,16 +106,17 @@ function applyRead(
     });
   }
   if (!outcome.value.sent) return noWrite();
-  const fields = keyInformationMemory(deal, outcome.value);
+  const { error, ...fields } = keyInformationMemory(deal, outcome.value);
   const edited = EditDeal.plan(state, { dealId, ...fields }, ctx);
   if (!edited.ok) return edited;
-  if (deal.keyInfoAt && !deal.keyInfoError && !edited.value.upserts.length) return noWrite();
+  // Refusals are kept as the lookup's status, so a repeat with the same refusals changes nothing.
+  if (deal.keyInfoAt && deal.keyInfoError === error && !edited.value.upserts.length) return noWrite();
   return ok({
     ...edited.value,
     expects: [currentDeal(deal)],
     upserts: [{
       kind: 'deal',
-      record: { ...deal, ...fields, keyInfoAt: ctx.at, keyInfoError: '', updatedAt: ctx.at },
+      record: { ...deal, ...fields, keyInfoAt: ctx.at, keyInfoError: error, updatedAt: ctx.at },
       expectedRev: deal.rev,
     }],
   });
@@ -116,10 +124,10 @@ function applyRead(
 
 export const ApplyKeyInformation = define({
   name: 'ApplyKeyInformation',
-  description: 'Add sourced parties and details to the current deal memory',
+  description: 'Add sourced parties and update the details sections in the current deal memory',
   confirms: false,
   input: appliedInput,
-  // #1739: The lookup only appends to the memory as it stands when its reply is written.
+  // #1739: The lookup's operations apply to the memory as it stands when its reply is written.
   replanEffect: true,
   targets: (_state, input) => [input.dealId],
   plan(state, { dealId, outcome, previousLookupAt }, ctx) {

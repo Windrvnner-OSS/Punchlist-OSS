@@ -35,10 +35,22 @@ export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; ne
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
 type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
+/** A section of the deal's details as the lookup is shown it: the handle names it in the reply (#1739). */
+export type ShownSection = { handle: string; heading: string; text: string };
+
+/** What the lookup proposes for the details topic. Code applies it and refuses a section that has changed (#1739). */
+export type SectionOperation =
+  | { action: 'add'; heading: string; text: string }
+  | { action: 'replace'; heading: string; shown: string; text: string }
+  | { action: 'rename'; heading: string; shown: string; newHeading: string }
+  | { action: 'remove'; heading: string; shown: string };
+
 export type KeyInformationResult = {
   sent: number;
   parties: { role: string; name: string; sources: Source[]; reason?: string }[];
-  details: string;
+  operations: SectionOperation[];
+  /** Operations the reply named wrongly (for example a section it was not shown); kept so none is dropped silently. */
+  refused?: string[];
 };
 
 type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
@@ -100,7 +112,7 @@ export interface AiService extends AiRuns {
    */
   stop?(runId: string): Promise<Result<boolean>>;
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
-  keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
+  keyInformation?(input: { dealId: string; shown: ShownSection[] }): Promise<Result<KeyInformationResult>>;
   draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<DraftReply>>;
   reassess(input: { dealId: string; findingId: string }): Promise<Result<ReassessedFinding>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */

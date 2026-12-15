@@ -23,6 +23,11 @@ describe('memory sections', () => {
     expect(replaceSection(text, price, 'New\n')).toEqual({ ok: true, text: 'Notes\n## Price\nNew\n## Timeline\nB\n' });
   });
 
+  it('ends a body that lacks a final line break so the next heading stays on its own line', () => {
+    expect(replaceSection(text, price, 'New')).toEqual({ ok: true, text: 'Notes\n## Price\nNew\n## Timeline\nB\n' });
+    expect(replaceSection(text, price, 'A')).toEqual({ ok: true, text });
+  });
+
   it('returns the same text when the body is unchanged', () => {
     expect(replaceSection(text, price, 'A\n')).toEqual({ ok: true, text });
   });
