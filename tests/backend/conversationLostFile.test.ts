@@ -31,10 +31,12 @@ describe('a kept conversation that lost a file', () => {
     const chat = chatAgent(kitWith(() => null, extra).kit as AgentKit, { compactAt: 40_000 });
     const first = await chat.answer(QUESTION);
     if (!first.ok) throw new Error('the first answer failed');
-    const next = await chat.answer({ ...QUESTION, thread: first.value.thread });
+    const next = await chat.answer({ ...QUESTION, message: 'And the lease?', thread: first.value.thread });
     expectOk(next);
     expect(asked[1]).toHaveProperty('conversation');                    // the continuation was refused as gone
     expect(asked[2]).not.toHaveProperty('conversation');                // and asked again as a new conversation
     expect(released).toContain('talk-1');
+    const again = JSON.stringify(asked[2]);                             // the new conversation asks the question
+    expect(again).toContain('And the lease?');
   });
 });

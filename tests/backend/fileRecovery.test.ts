@@ -139,6 +139,19 @@ describe('a file North no longer holds is uploaded again', () => {
       .toBe(true);
   }));
 
+  it('a turn that sends a live file and is refused for a missing agent is not taken for a lost file', () =>
+    inJobFiles(async () => {
+      const { north, keeper, svc } = await setUp();
+      const { [id(1)]: live } = await keeper.ensure([doc(1)]);
+      const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
+      north.faults.push({ path: '/v1/chat', status: 404, code: 'AGENT_NOT_FOUND', message: 'No such agent.' });
+      const turn = { model: 'fast', prompt: 'and?', files: [live], conversation: first.conversation };
+      const error = await svc.converse!(turn).catch((e: Error) => e);
+      expect(error).toMatchObject({ status: 404, providerCode: 'AGENT_NOT_FOUND' });
+      expect(error).not.toMatchObject({ code: 'gone' });
+      expect(north.files.size).toBe(1);                                   // nothing was uploaded again
+    }));
+
   it('a call with no files and no conversation raises its refusal', () => inJobFiles(async () => {
     const { north, svc } = await setUp();
     north.faults.push({ path: '/v1/chat', status: 404, code: 'SOMETHING_ELSE', message: 'Not a file.' });
@@ -388,6 +401,7 @@ describe('isFileMissing', () => {
     expect(isFileMissing({ status: 404, providerCode: 'FILE_NOT_FOUND' })).toBe(true);
     expect(isFileMissing({ status: 404 })).toBe(true);
     expect(isFileMissing({ status: 404, code: 'gone' })).toBe(false);
+    expect(isFileMissing({ status: 404, providerCode: 'AGENT_NOT_FOUND' })).toBe(false);   // the published example
     expect(isFileMissing({ status: 400, providerCode: 'FILE_NOT_READY' })).toBe(false);
     expect(isFileMissing(new Error('x'))).toBe(false);
   });

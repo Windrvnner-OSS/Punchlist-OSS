@@ -16,8 +16,9 @@ import type { StoreKeeper } from './storeKeeper';
  * checks the answer against the store's own listing, so a 404 for anything else changes nothing.
  */
 export function isFileMissing(error: unknown): boolean {
-  const { status, code } = (error ?? {}) as { status?: number; code?: unknown };
-  return status === 404 && code !== 'gone';
+  const { status, code, providerCode } = (error ?? {}) as { status?: number; code?: unknown; providerCode?: unknown };
+  // the service's published example of a 404 for something else than a file is a missing agent
+  return status === 404 && code !== 'gone' && providerCode !== 'AGENT_NOT_FOUND';
 }
 
 /** a failure of the service (an outage, a refusal) names its status or code; a source that cannot be read does not */

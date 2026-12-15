@@ -89,6 +89,19 @@ describe('a file the service lost is uploaded again from the source the job was 
       expect(notes.some(({ what }) => what.includes('source of a file that is still listed'))).toBe(true);
     }));
 
+  it('at the default limit, when other documents filled the store between two reads', () => inJobFiles(async () => {
+    const { svc, keeper } = setup(500);
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    const others = Array.from({ length: 500 }, (_, n) => doc(n + 10));
+    await keeper.ensure(others);                              // 500 more: document 1, the oldest, is rotated out
+    expect(svc.files.has(old)).toBe(false);
+    const removedBefore = svc.removed.length;
+    const restored = (await keeper.restore([old])).get(old)!;
+    expect(svc.files.has(restored)).toBe(true);
+    expect(svc.files.size).toBe(501);                         // briefly over the limit; nothing taken out to make room
+    expect(svc.removed.length).toBe(removedBefore);
+  }));
+
   it('when a look found it gone before the call that holds it was answered', () => inJobFiles(async () => {
     const { svc, keeper } = setup(5);
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
