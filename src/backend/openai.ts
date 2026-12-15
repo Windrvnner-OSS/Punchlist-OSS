@@ -463,7 +463,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     async upload(file) {
       if (inline) return inline.upload(file);
-      const { bytes, type } = await storable(file, o.convert, true);
+      const { bytes, type } = await storable(file, o.convert);
       const extension = type === 'text/plain' && isStorableWorkbook(file.name) ? '.txt' : '';
       const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {

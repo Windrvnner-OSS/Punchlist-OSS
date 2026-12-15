@@ -9,9 +9,7 @@ import { isSheetName, isWorkbookName } from '../domain/sheets';
 import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { convertedOnce } from './convertedOnce';
-import {
-  pageWorkbook, withWorkbookComments, type WorkbookPage,
-} from './modelWorkbook';
+import { pageWorkbook, type WorkbookPage } from './modelWorkbook';
 import { failedWith, resultError, unavailable } from '../domain/result';
 import { WORKBOOK_PART } from './ooxmlPackage';
 import { sheetNames } from './xlsxParts';
@@ -42,25 +40,32 @@ function sourceOrder(sheets: Sheet[], bytes: Uint8Array): Sheet[] {
   return [...ordered, ...exports.values()];
 }
 
-async function readWorkbook(convert: Converter, file: DocumentFile, direct: boolean) {
-  if (!convert.sheets) throw new Error(`${file.name} is a spreadsheet, and this converter cannot read one`);
+export async function withStagedModelDocument<T>(file: DocumentFile, read: (at: string) => Promise<T>): Promise<T> {
   const dir = makeStagingFolder(os.tmpdir());
   try {
     const at = path.join(dir, path.basename(file.name));
     fs.writeFileSync(at, file.bytes);
-    // Direct reads keep embedded line breaks as displayed. North keeps its indexed text serialization.
-    const sheets = direct ? await convert.sheets(at, true, false, true) : await convert.sheets(at, true);
-    if (!direct || NATIVE_WORKBOOK.test(at)) {
+    return await read(at);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function readWorkbook(convert: Converter, file: DocumentFile) {
+  if (!convert.sheets) throw new Error(`${file.name} is a spreadsheet, and this converter cannot read one`);
+  const readSheets = convert.sheets.bind(convert);
+  return withStagedModelDocument(file, async (at) => {
+    // Keep embedded line breaks as displayed.
+    const sheets = await readSheets(at, true, false, true);
+    if (NATIVE_WORKBOOK.test(at)) {
       const comments = await workbookComments(at, convert.previewWorkbook, file.bytes);
-      return direct ? { sheets: sourceOrder(sheets, file.bytes), comments, native: file.bytes } : { sheets, comments };
+      return { sheets: sourceOrder(sheets, file.bytes), comments, native: file.bytes };
     }
     if (!convert.previewWorkbook) throw new Error('No workbook converter is available to read cell notes');
     const native = await convert.previewWorkbook(at);
     const comments = await workbookComments('preview.xlsx', undefined, native);
     return { sheets: sourceOrder(sheets, native), comments, native };
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 export function directWorkbookReader(convert?: Converter) {
@@ -69,9 +74,9 @@ export function directWorkbookReader(convert?: Converter) {
     if (!convert?.sheets) return unavailable('Spreadsheet display conversion is unavailable.');
     try {
       const extension = path.extname(file.name).toLowerCase();
-      const workbook = await once(file.bytes, extension, () => readWorkbook(convert, file, true));
+      const workbook = await once(file.bytes, extension, () => readWorkbook(convert, file));
       if (!options) return pageWorkbook(workbook, control.limits.workbookCells);
-      const sheet = openWorkbookSheet(workbook.native!, options);
+      const sheet = openWorkbookSheet(workbook.native, options);
       if (!sheet.ok) return sheet;
       return pageWorkbook(workbook, control.limits.workbookCells, { options, layout: sheet.value.layout });
     } catch (error) {
@@ -85,21 +90,16 @@ export function workbookPageText({ text, remaining }: WorkbookPage): string {
   return [text, '', 'Rectangles not shown:', ...remaining.map((range) => JSON.stringify(range))].join('\n');
 }
 
-async function sheetText(convert: Converter, file: DocumentFile, direct: boolean): Promise<string> {
-  const workbook = await readWorkbook(convert, file, direct);
-  if (direct) {
-    const page = pageWorkbook(workbook, control.limits.workbookCells);
-    if (!page.ok) throw resultError(page.error);
-    return workbookPageText(page.value);
-  }
-  const grid = workbook.sheets.map((sheet) =>
-    `Sheet "${sheet.name}"\n${sheet.grid.map((row) => row.join('\t')).join('\n')}`).join('\n\n');
-  return withWorkbookComments(grid, workbook.comments);
+async function sheetText(convert: Converter, file: DocumentFile): Promise<string> {
+  const workbook = await readWorkbook(convert, file);
+  const page = pageWorkbook(workbook, control.limits.workbookCells);
+  if (!page.ok) throw resultError(page.error);
+  return workbookPageText(page.value);
 }
 
 /** Send the original PDF or text, and convert a spreadsheet to text. */
 export async function storable(
-  file: DocumentFile, convert?: Converter, direct = false,
+  file: DocumentFile, convert?: Converter,
 ): Promise<{ bytes: Uint8Array; type: string }> {
   // Identify a PDF from its bytes (%PDF), not the spelling of the name.
   const { bytes } = file;
@@ -108,7 +108,7 @@ export async function storable(
   }
   if (isStorableWorkbook(file.name)) {
     if (!convert) throw new Error(`${file.name} is a spreadsheet, and there is no converter to read it with`);
-    return { bytes: new TextEncoder().encode(await sheetText(convert, file, direct)), type: 'text/plain' };
+    return { bytes: new TextEncoder().encode(await sheetText(convert, file)), type: 'text/plain' };
   }
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(bytes);
