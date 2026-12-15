@@ -28,7 +28,6 @@ export function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
   const bytes = new TextEncoder().encode(page.text);
   return {
     ...doc, ...(page.partial && { variant: sha256(bytes) }), uploadName: `${doc.name}.txt`, read: () => bytes,
-    size: undefined,
     source: workbookRecipe(doc.source, page, sha256(bytes)),
   };
 }
@@ -45,7 +44,7 @@ function workbookRecipe(source: SourceRecord | undefined, page: WorkbookPage, te
 export function wantedSection(doc: WantedDoc, section?: PageRange): WantedDoc {
   if (!section) return doc;
   return {
-    ...doc, variant: sha256(new TextEncoder().encode(`pages ${section.from}-${section.to}`)), size: undefined,
+    ...doc, variant: sha256(new TextEncoder().encode(`pages ${section.from}-${section.to}`)),
     source: doc.source && { ...doc.source, section },
     read: async () => cutPages(await doc.read(), section.from, section.to),
   };

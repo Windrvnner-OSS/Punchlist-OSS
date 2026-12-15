@@ -97,8 +97,27 @@ async function sheetText(convert: Converter, file: DocumentFile, direct: boolean
   return withWorkbookComments(grid, workbook.comments);
 }
 
-/** Send the original PDF or text, and convert a spreadsheet to text. */
+/**
+ * Decision (docs/decisions.md, limits.fileMB): what is about to be sent over the configured size is refused, judged
+ * on the prepared bytes (a spreadsheet by its text). The code `oversize` tells the store keeper that this is not a
+ * service rejection, so the document is never counted as a failed send or labelled unreadable.
+ */
+function withinFileLimit(name: string, prepared: { bytes: Uint8Array; type: string }) {
+  const allowedBytes = control.limits.fileMB * 1024 * 1024;
+  if (prepared.bytes.length <= allowedBytes) return prepared;
+  const message = `${name} is ${prepared.bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
+    + ' (limits.fileMB); it was not sent';
+  throw Object.assign(new Error(message), { code: 'oversize' });
+}
+
+/** Send the original PDF or text, and convert a spreadsheet to text, within the configured size. */
 export async function storable(
+  file: DocumentFile, convert?: Converter, direct = false,
+): Promise<{ bytes: Uint8Array; type: string }> {
+  return withinFileLimit(file.name, await prepared(file, convert, direct));
+}
+
+async function prepared(
   file: DocumentFile, convert?: Converter, direct = false,
 ): Promise<{ bytes: Uint8Array; type: string }> {
   // Identify a PDF from its bytes (%PDF), not the spelling of the name.

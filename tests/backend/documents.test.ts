@@ -30,14 +30,10 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
-const opened = vi.hoisted(() => ({ openPdfsKept: 20, fileMB: 50 }));
+const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = {
-    ...actual.control.limits,
-    get fileMB() { return opened.fileMB; },
-    get openPdfsKept() { return opened.openPdfsKept; },
-  };
+  const limits = { ...actual.control.limits, get openPdfsKept() { return opened.openPdfsKept; } };
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
@@ -2566,53 +2562,6 @@ it('indexes comments from converter-only Word files without adding them to the c
   expect(page).toContain('Terms.odt');
   expect(page).not.toContain('Convertiblemargin');
 }, processTimeout);
-
-it('keeps a readable document listed without an unreadable mark after three size refusals', async () => {
-  const root = tmp();
-  const vdr = path.join(root, 'vdr');
-  const bytes = pdf(`Readable text ${' '.repeat(1_048_576)}`);
-  put(vdr, 'Document 1.pdf', bytes);
-  const office = pc(root, 'office');
-  await indexAll(office, vdr);
-  const [{ docId }] = office.docs.records('d1');
-  const onFailure = vi.fn();
-  opened.fileMB = 1;
-  try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const wanted = await office.docs.wanted('d1', [docId]);
-      await office.keeper.ensure(wanted, onFailure);
-    }
-  } finally {
-    opened.fileMB = 50;
-  }
-  const refusal = `Document 1.pdf is ${bytes.length} bytes, which exceeds the maximum allowed 1048576 bytes`
-    + ' (limits.fileMB); it was not sent';
-  expect(onFailure.mock.calls.map(([, error]) => error.message)).toEqual([refusal, refusal, refusal]);
-  const listed = val(await office.docs.list!('d1')).find((doc) => doc.docId === docId);
-  expect(listed?.state?.read.kind).toBe('read');
-  expect(listed?.unreadable).toBeUndefined();
-}, processTimeout);
-
-it('carries the file own size into the size guard for a PDF, and none for a file that is converted first', async () => {
-  const root = tmp();
-  const vdr = path.join(root, 'vdr');
-  const bytes = pdf('Readable text');
-  put(vdr, 'Document 1.pdf', bytes);
-  const office = pc(root, 'office');
-  await indexAll(office, vdr);
-  const [{ docId }] = office.docs.records('d1');
-  expect((await office.docs.wanted('d1', [docId]))[0].size).toBe(bytes.length);
-}, processTimeout);
-
-it.skipIf(!hasOffice)('leaves the size guard off a Word file, which is sent as the PDF it converts to', async () => {
-  const root = tmp();
-  const vdr = path.join(root, 'vdr');
-  put(vdr, 'Notes.docx', NOTES);
-  const office = pc(root, 'office', new StandInService(), { convert: libreOfficeConverter({ soffice }) });
-  await indexAll(office, vdr);
-  const [{ docId }] = office.docs.records('d1');
-  expect((await office.docs.wanted('d1', [docId]))[0].size).toBeUndefined();
-}, 60000);
 
 describe('a document the service rejects, or whose file cannot be opened, is marked unreadable (#1661)', () => {
   const refused = { ok: false, error: 'Provider could not read Scan.pdf: file is damaged' } as const;

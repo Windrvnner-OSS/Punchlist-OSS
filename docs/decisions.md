@@ -715,12 +715,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- Decision: A document whose own file size is over `limits.fileMB` (default 50 MiB, at least 1) is not sent, and is
-  left out before the store plans room, so it never costs a stored copy its place. A cut of a file, or a file sent as
-  the PDF it converts to, is not judged. A stored copy is kept when the limit is lowered. The refusal names the size
-  and the limit on every run that needs the document, and the document is sent once the limit is raised or the file
-  is replaced. It is never labelled unreadable and never saved as having no text. The cap is a configured guard, not
-  a service refusal. A call with no failure handler ends with the refusal as its error.
+- Decision: What the app is about to send for a document is refused when it is over `limits.fileMB` (default 50 MiB,
+  at least 1), judged on the bytes the connector sends (a spreadsheet by its text). The refusal names the file, its
+  size and the limit, is repeated on every run that needs the document, and is never labelled unreadable or saved as
+  having no text. The cap is a configured guard, not a service rejection. A call with no failure handler ends with
+  the refusal as its error. A refused file is counted when the store plans room, so it can take a cached copy out,
+  as a file the service rejects does; the copy is uploaded again when it is next needed.
 - The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files. The store may briefly hold more while
   a lost file is put back.
