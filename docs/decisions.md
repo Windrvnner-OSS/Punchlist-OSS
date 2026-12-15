@@ -176,7 +176,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   XLSM and a LibreOffice-layout lock for XLS, ODS and CSV, with the OS user name, only while it writes; read, refresh
   and status hold none. A leftover of this app's own is recognised from a durable intent record and its exact bytes,
   never by age or process id. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up to
-  `limits.logRetries` times (default 40) without clearing a foreign lock (#2451).
+  `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only when
+  the lock file does. Recognising a leftover relies on the exclusive host endpoint (one host per install profile),
+  so no other process of this install can hold a live claim. A lock is a marker file: editors that read it show who
+  has the log, but this app cannot make another program refuse to edit (#2451).
 - The Office owner file `~$<file>` names its owner by LibreOffice's layout: byte 0 and a UTF-16 length, each 1 to 52
   (read independently), and a UTF-16 name at byte 57 (length at 55) for Excel or byte 56 (length at 54) for Word,
   told apart by a space at byte 54 with data before it. A LibreOffice lock names its display name, else its user
