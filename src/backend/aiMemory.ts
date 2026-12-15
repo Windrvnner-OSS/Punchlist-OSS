@@ -124,12 +124,15 @@ class ForegroundCheck {
 export type CheckMemoryWaiter = Pick<ForegroundCheck, 'join' | 'leave' | 'backgroundApplied' | 'summarized'>;
 
 type MemoryLine = RLine & { agentMemory?: CheckMemoryResult };
+/** A background writer returns false when the deal refused the changes. */
+export type BackgroundMemoryWriter = (dealId: string, result: CheckMemoryResult) => Promise<boolean | void>;
+
 type CheckAgent = Parameters<typeof checkBatch>[0]['agent'];
 
 export function checkRoundMemory(
   lines: (dealId: string) => Promise<MemoryLine[]>,
   say: (dealId: string, line: Pick<MemoryLine, 'round' | 'agentMemory'>, unguarded?: boolean) => Promise<unknown>,
-  applyBackgroundMemory?: (dealId: string, result: CheckMemoryResult) => Promise<void>,
+  applyBackgroundMemory?: BackgroundMemoryWriter,
 ) {
   const roundMemory = makeRoundMemory();
   const handoff = checkMemoryHandoff(lines, roundMemory, applyBackgroundMemory);
@@ -243,9 +246,27 @@ function makeRoundMemory() {
 function checkMemoryHandoff(
   lines: (dealId: string) => Promise<MemoryLine[]>,
   roundMemory: ReturnType<typeof makeRoundMemory>,
-  applyBackgroundMemory?: (dealId: string, result: CheckMemoryResult) => Promise<void>,
+  applyBackgroundMemory?: BackgroundMemoryWriter,
 ) {
   const foregroundChecks = new Set<ForegroundCheck>();
+  // A done round no longer appears in looseEnds. Keep its journaled changes here until the deal accepts them.
+  const pending = new Map<string, CheckMemoryResult[]>();
+  const applying = new Set<string>();
+
+  async function retryBackgroundMemory(dealId: string) {
+    const queue = pending.get(dealId);
+    if (!applyBackgroundMemory || !queue || applying.has(dealId)) return;
+    applying.add(dealId);
+    try {
+      while (queue.length) {
+        if (await applyBackgroundMemory(dealId, queue[0]) === false) return;
+        queue.shift();
+      }
+      pending.delete(dealId);
+    } finally {
+      applying.delete(dealId);
+    }
+  }
 
   async function withForegroundCheck(dealId: string, run: (check: CheckMemoryWaiter) => Promise<Result<CheckSummary>>) {
     const check = new ForegroundCheck(dealId);
@@ -279,11 +300,15 @@ function checkMemoryHandoff(
         return all;
       });
       const result = roundMemory(current, roundId);
-      if (result.memory?.length || result.memoryNotes?.length) await applyBackgroundMemory(dealId, result);
+      if (!result.memory?.length && !result.memoryNotes?.length) return;
+      const queue = pending.get(dealId) ?? [];
+      queue.push(result);
+      pending.set(dealId, queue);
+      await retryBackgroundMemory(dealId);
     };
   }
 
-  return { withForegroundCheck, finishRound };
+  return { withForegroundCheck, finishRound, retryBackgroundMemory };
 }
 
 async function withInterruptedCheckMemory(

@@ -60,9 +60,15 @@ export async function applyBackgroundAgentMemory(
   store: Store, dealId: string, result: AgentMemory, person: string | undefined,
 ) {
   const saved = await applyAgentMemory(store, dealId, result, person);
-  if (saved.ok) showAgentMemory(store, dealId, saved.value);
-  else {
-    showAgentMemory(store, dealId, { memoryNotes: result.memoryNotes });
-    notedFailure(saved, 'saving background check memory');
+  if (saved.ok) {
+    showAgentMemory(store, dealId, saved.value);
+    return true;
   }
+  const notes = [...result.memoryNotes ?? [], failureText(saved.error)];
+  const visible = store.get().ui.toasts;
+  const memoryNotes = notes.filter((text) => !visible.some((toast) =>
+    toast.glyph === 'warn' && toast.text === text && toast.dealIds?.includes(dealId)));
+  showAgentMemory(store, dealId, { memoryNotes });
+  notedFailure(saved, 'saving background check memory');
+  return false;
 }

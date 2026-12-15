@@ -248,7 +248,9 @@ import {
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
-import { acceptReadMemory, aiMemoryTopics, checkRoundMemory, memoryReads, type CheckMemoryWaiter } from './aiMemory';
+import {
+  acceptReadMemory, aiMemoryTopics, checkRoundMemory, memoryReads, type BackgroundMemoryWriter, type CheckMemoryWaiter,
+} from './aiMemory';
 import { type DocumentMemoryRun, withMemoryInstructions } from './documentMemoryRun';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
@@ -358,7 +360,7 @@ export interface AiDocs extends EvidenceDocuments {
 }
 export interface AiOptions {
   /** Send agent memory from work with no foreground command to the host's Store. */
-  applyBackgroundMemory?: (dealId: string, result: CheckMemoryResult) => Promise<void>;
+  applyBackgroundMemory?: BackgroundMemoryWriter;
   /** where a failure that was met and carried on from is kept */
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there */
@@ -5838,6 +5840,7 @@ export function nodeAi(o: AiOptions) {
         // once a run of the app, each deal's reports are swept
         if (!o.docs.indexing?.(dealId) && o.docs.records(dealId).length) reportSweeps.once(dealId);
         if (mine.has(dealId)) continue;                                            // in a round already: its own watcher looks after it
+        await checkMemory.retryBackgroundMemory(dealId);
         const { v, ob } = await look(dealId);
         const ready = indexed.has(dealId) && !o.docs.indexing?.(dealId);              // not while indexing: the documents may be known, but not yet searchable here
         for (const R of openRounds(v)) {

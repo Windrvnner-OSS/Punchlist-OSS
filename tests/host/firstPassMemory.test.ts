@@ -9,7 +9,7 @@ import { EditMemory } from '../../src/app/commands/dealMemory';
 import { beginIndexing } from '../../src/app/indexing';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
-import { resultValue } from '../../src/domain/result';
+import { fail, resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
 import { lockupChecklist } from '../backend/aiKit';
@@ -149,3 +149,40 @@ test.each(['loading the deal', 'joining the round'] as const)(
     }, inTouch);
   },
 );
+
+test('a finished background first pass retries refused memory and offers one Undo', async () => {
+  await withMemoryHost(async () => undefined, async ({ backend, store }, dealId, sharedPath, reconnect) => {
+    const ai = backend.ai as typeof backend.ai & { firstPass(id: string): Promise<unknown> };
+    const message = 'Could not write the deal.';
+    const cause = 'Fixture storage refused the write.';
+    const write = store.writeAgentMemory.bind(store);
+    let refuse = true;
+    const save = vi.spyOn(store, 'writeAgentMemory').mockImplementation(async (...args) => {
+      expect(logOf(sharedPath, dealId).some((line) => line.done?.round)).toBe(true);
+      return refuse ? fail({ kind: 'failed', message, cause }) : write(...args);
+    });
+
+    expect(await ai.firstPass(dealId)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    reconnect();
+    await until('the round to attempt saving memory', () => save.mock.calls.length > 0);
+    await backend.idle();
+    expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+      text: 'Could not write the deal. (Fixture storage refused the write.)', glyph: 'warn',
+    }));
+
+    refuse = false;
+    await until('the refused changes to reach the deal', () => store.get().deals[dealId].memory.length === 2);
+    await backend.idle();
+    expect(save.mock.calls.length).toBeGreaterThan(1);
+    const saved = Object.values(store.get().ops).filter((op) => op.command === 'ApplyAgentMemory');
+    expect(saved).toHaveLength(1);
+    expect(store.get().deals[dealId].memory).toEqual(changes);
+    expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+      text: 'Updated deal memory (Facility, Terms)', action: { label: 'Undo', opId: saved[0].id },
+    }));
+    resultValue(await store.undo(saved[0].id));
+    await ai.firstPass(dealId);
+    await backend.idle();
+    expect(store.get().deals[dealId].memory).toEqual([]);
+  });
+});
