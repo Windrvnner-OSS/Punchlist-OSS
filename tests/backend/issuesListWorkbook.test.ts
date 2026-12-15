@@ -21,7 +21,11 @@ async function importGrid(grid: string[][], extract: (text: string, round: numbe
     if (!call.files.length) {
       const named = /For each of points ([P\d, ]+):/.exec(call.prompt);
       const points = named ? named[1].split(', ') : [...call.prompt.matchAll(/^(P\d+): /gm)].map((m) => m[1]);
-      return JSON.stringify({ points: points.map((p) => ({ p: Number(p.slice(1)), workstream: 'Legal' })) });
+      return JSON.stringify({
+        points: points.map((p) => ({
+          p: Number(p.slice(1)), title: `Issue at row ${p.slice(1)}`, workstream: 'Legal',
+        })),
+      });
     }
     const [file] = call.files;
     reads.push(file.text);
