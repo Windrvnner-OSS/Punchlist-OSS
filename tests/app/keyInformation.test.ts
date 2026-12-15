@@ -281,7 +281,7 @@ it('updates a section in place from the sections it is shown and never repeats i
   expect(memory.memoryText(f.deal(), 'details')).toBe('');
 });
 
-it('refuses a section a person changed after it was read, names it, and applies the other operations', async (test) => {
+it('refuses the whole details batch when a person changed a section after it was read, and names it', async (test) => {
   const f = await fixture(async () => ok({
     sent: 1, parties: [],
     operations: [
@@ -293,11 +293,11 @@ it('refuses a section a person changed after it was read, names it, and applies 
   const edited = '## Financing\nEdited by hand\n';
   expect(await f.edit({ memory: [{ topic: 'details', text: edited }] })).toMatchObject({ ok: true });
   expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe(`${edited}## Timeline\nSigning in June.\n`);
+  expect(memory.memoryText(f.deal(), 'details')).toBe(edited);
   expect(f.deal().keyInfoError).toContain('Section "Financing" changed since it was read');
 });
 
-it('refuses model text that holds a section heading line and keeps the rest', async (test) => {
+it('refuses the whole details batch when model text holds a section heading line', async (test) => {
   const f = await fixture(async () => ok({
     sent: 1, parties: [],
     operations: [
@@ -307,7 +307,7 @@ it('refuses model text that holds a section heading line and keeps the rest', as
   }));
   test.onTestFinished(() => f.session.dispose());
   expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe('## Good\ny\n');
+  expect(memory.memoryText(f.deal(), 'details')).toBe('');
   expect(f.deal().keyInfoError).toContain('cannot hold a line that starts with "## "');
 });
 

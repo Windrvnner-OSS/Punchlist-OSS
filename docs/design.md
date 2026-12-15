@@ -201,7 +201,7 @@ refused. Read the topic again before you retry.
   Code applies the operations in order. An exact repeat of a section changes nothing. An operation is refused, with
   its reason, when it names a section that is missing, adds or renames onto a heading that exists, holds a line that
   starts with `## `, names a heading that more than one section holds, or names a section whose text changed since
-  the lookup read it. The other operations still apply. Text before the first `##` line is not shown to the model and
+  the lookup read it. None of the batch is written. Text before the first `##` line is not shown to the model and
   is never changed.
 - The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
   `status --deal <deal>`. A later lookup without notes clears them.

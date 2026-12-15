@@ -57,7 +57,7 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
   A person decides changes to their own edits or reviews.
   The backend adds findings and may mark a finding "to reassess".
-  Any automatic update to AI-written content keeps the earlier text.
+  Any automatic update to AI-written content can be undone.
 
 ## The Store and commands
 

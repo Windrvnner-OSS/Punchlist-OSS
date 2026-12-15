@@ -206,8 +206,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and `refresh findings` updates it from the documents.
-- The app may update its own AI-written content when documents change and keeps the earlier text. A person decides
-  changes to their own edits or reviews.
+- The app may update its own AI-written content when documents change, and `undo` restores the earlier text.
+  A person decides changes to their own edits or reviews.
 - The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
   undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).

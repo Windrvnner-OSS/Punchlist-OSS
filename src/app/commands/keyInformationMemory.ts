@@ -91,7 +91,10 @@ function applyOne(text: string, operation: SectionOperation): SectionResult {
   }
 }
 
-/** Apply each operation in order. One that is refused is named and the others still apply (#1739). */
+/**
+ * Apply the operations in order. When any is refused, none is written and each refusal is named, as Open WebUI's
+ * `apply_memory_operations` raises before committing a batch (#1739).
+ */
 function applySections(deal: Deal, operations: SectionOperation[]) {
   const original = memoryText(deal, DETAILS_TOPIC);
   const refused: string[] = [];
@@ -101,15 +104,16 @@ function applySections(deal: Deal, operations: SectionOperation[]) {
     if (done.ok) text = done.text;
     else refused.push(`Not applied: ${operation.action} "${operation.heading}": ${done.reason}`);
   }
-  const memory = text === original ? deal.memory : replaceTopic(deal.memory, DETAILS_TOPIC, text);
-  return { memory, refused };
+  const unchanged = text === original || refused.length > 0;
+  return { memory: unchanged ? deal.memory : replaceTopic(deal.memory, DETAILS_TOPIC, text), refused };
 }
 
 /** Update current memory in place without taking over a person's notes or filled fields. */
 export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const { next, skipped } = addParties(deal, reply.parties);
   const named = (reply.refused ?? []).map((reason) => `Not applied: ${reason}`);
-  const { memory, refused } = applySections(next, reply.operations);
+  // A reply operation that named no shown section already fails the batch.
+  const { memory, refused } = applySections(next, named.length ? [] : reply.operations);
   const notes = [...skipped, ...named, ...refused];
   const error = notes.length ? LOOKUP_NOTES + notes.join('; ') : '';
   return { memory, counterparty: next.counterparty, target: next.target, error };
