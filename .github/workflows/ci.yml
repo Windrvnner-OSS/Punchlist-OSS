@@ -334,6 +334,11 @@ jobs:
           - part: host-successive-scale
             files: >-
               tests/backend/sharedFolderAdapterSuccessiveScale.test.ts
+          # The Q&A log lock's delete-on-close lock files and the workbook probe against real Windows handles.
+          - part: qa-lock
+            files: >-
+              tests/backend/qaLogInUse.test.ts
+              tests/backend/qaLogWindowsLock.test.ts
     env:
       PUNCHLIST_GATE_DIR: out/gate/ci-cli-windows-${{ matrix.part }}
       PUNCHLIST_SOCKET_ALT_USER: '1'
@@ -365,6 +370,7 @@ jobs:
         if: >-
           matrix.part != 'host-journal' && matrix.part != 'host-journal-scale'
           && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
+          && matrix.part != 'qa-lock'
         shell: pwsh
         run: |
           "path=$env:TEMP\chocolatey\libreoffice-fresh" >> $env:GITHUB_OUTPUT
@@ -377,6 +383,7 @@ jobs:
       - if: >-
           matrix.part != 'host-journal' && matrix.part != 'host-journal-scale'
           && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
+          && matrix.part != 'qa-lock'
         run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
