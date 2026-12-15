@@ -407,15 +407,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#1144, #1540, #1542)
 - Decision: A chat's earlier messages are never uploaded as a file. A service that compacts conversations on its
   own side (the Claude API, Bedrock and Claude on Google Cloud, and the Responses API on OpenAI and Azure) is sent them
-  as messages, and compacts a long chat itself; it is asked to compact only when the chat is at least as long as the
-  least trigger the API takes (50,000 tokens), so a model that does not support compaction still answers a short
-  chat. Any other service (gateways to open-source servers, chat completions, the ChatGPT account route, North) is
+  as messages, and compacts a long chat itself; it is asked to compact on every request from the first turn, and a model
+  that does not support compaction shows its provider's error unchanged. Any other service (gateways to
+  open-source servers, chat completions, the ChatGPT account route, North) is
   sent them as text, and a chat that does not fit `limits.compactAt` with the question and instructions is cut to a
   summary of its older requests made by the fast model, followed by the most recent `limits.chatKeepPercent` of its
-  messages as written. A summary that cannot be made fails the answer. The summary is made again for each question,
-  and a service that compacts itself is also sent a summary first when the chat passes `limits.compactShare` of its
-  input limit. A model that refuses compaction shows its provider's error unchanged. The full chat stays saved, and
-  the model can search it, as written, with the `chat` target of the search tool.
+  messages as written. A summary that cannot be made fails the answer. The summary is saved on the answer as a
+  checkpoint and folded into the next one, and a service that compacts itself is also sent a summary first when the
+  chat passes `limits.compactShare` of its input limit. North is sent `truncation_strategy` OFF. The full chat stays
+  saved, and the model can always search it, as written, with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any

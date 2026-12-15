@@ -242,13 +242,16 @@ and navigation. The rule treats those labels as data too.
 A service with `compaction: 'server'` is sent the chat's earlier messages as separate messages (`earlier`) and
 compacts a long chat itself: the Claude API, Bedrock and Claude on Google Cloud through `context_management`
 (`claudeCompaction.ts`; Bedrock takes the beta in the body, Google Cloud in the `anthropic-beta` header), and the
-Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit is sent only for a chat of at least
-`LOWEST_TRIGGER` tokens. Other services are sent the text in the prompt, shortened first when the chat does not fit
+Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit rides on every request
+from the first turn, with a trigger of `limits.compactAt` (at least `LOWEST_TRIGGER`, the API's 50,000-token floor).
+Other services are sent the text in the prompt, shortened first when the chat does not fit
 `limits.compactAt` with the question and instructions: the fast model summarizes the older messages and the last
 `limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`, `KeptConversation.planEarlier`). A server
-route is shortened the same way when the chat passes `limits.compactShare` of the input limit. Earlier assistant
-replies are fenced because they can repeat source text. The search tool's `chat` target searches the whole saved
-chat.
+route is shortened the same way when the chat passes `limits.compactShare` of the input limit. The summary is
+saved on the answer as a checkpoint (`summary`: text and the id of the first message kept), and the next question
+applies it and folds it into a new one, as Open WebUI does; the kept share follows its default of 40 percent.
+Earlier assistant replies are fenced because they can repeat source text. The search tool's `chat` target is always
+offered and searches the whole saved chat. North is sent `truncation_strategy` OFF so it never drops history itself.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.
