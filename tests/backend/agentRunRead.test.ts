@@ -211,12 +211,13 @@ describe('the read tool re-asks for a document left out, by the id it was named 
 describe('the read tool declines a call that attached nothing', () => {
   it('declines names that are not there, and not a read that attached a document', () => {
     const run = runOver(['SPA.docx']);
-    const refused = (name: string) => inCallScope(new CallScope(), () => {
-      run.read([name], 5);
-      return [run.takeRefused(), run.takeRefused()];
-    });
-    expect(refused('Lease.pdf')).toEqual([true, false]);
-    expect(refused('SPA.docx')).toEqual([false, false]);
+    const refused = (name: string) => {
+      const scope = new CallScope();
+      inCallScope(scope, () => run.read([name], 5));
+      return scope.declined;
+    };
+    expect(refused('Lease.pdf')).toBe(true);
+    expect(refused('SPA.docx')).toBe(false);
   });
 });
 

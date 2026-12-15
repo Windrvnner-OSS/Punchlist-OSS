@@ -18,7 +18,7 @@ import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
-import { callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
+import { NOT_STARTED_TOOL, callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
 import { STOPPED_TOOL } from './agentStop';
 import { noted } from '../ports/errorNotes';
 import { answerProblem } from './quoteCheck';
@@ -366,7 +366,7 @@ class Answering {
 
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    if (this.stopped) return 'The person stopped the research before this tool was used.';
+    if (this.stopped) return NOT_STARTED_TOOL;
     if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
       const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');

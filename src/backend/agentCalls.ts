@@ -221,14 +221,6 @@ export function addReads<T>(whole: T[], mine: T[]): T[] {
   return [...kept, ...mine];
 }
 
-/** whether the call running now declined its arguments, read once for each call */
-export function takeDeclined(): boolean {
-  const scope = callScope();
-  const { declined } = scope;
-  scope.declined = false;
-  return declined;
-}
-
 /** what the answer's place gets when calls came beside it: the model is told, nothing is silent */
 export const NOT_USED =
   'Not used: an answer is taken from a turn with no tool call. Answer again once you have these results.';

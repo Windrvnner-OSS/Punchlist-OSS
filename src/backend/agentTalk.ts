@@ -14,7 +14,7 @@ import { curable } from './retry';
 import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import type { ModelService, ToolSpec } from './service';
+import { NO_RESULT, type ModelService, type ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
 import type { Entry } from './agentLedger';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
@@ -76,9 +76,6 @@ export interface Turn {
 
 /** a turn's message to the kept conversation */
 type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
-
-/** what a result answers a call that has no result of its own */
-const NO_RESULT = 'No result.';
 
 /** the texts of ledger entries, one after another */
 const textOf = (entries: readonly Entry[]): string => entries.map(({ text }) => text).join('\n\n');

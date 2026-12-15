@@ -23,14 +23,14 @@ describe('per-call run state (8.T5)', () => {
     expect(() => runOver().refuse('no')).toThrow(/outside a tool call/);
   });
 
-  it('keeps a refusal in its call\'s scope and gives it once', () => {
+  it('keeps a refusal in its call\'s scope', () => {
     const run = runOver();
-    inCallScope(new CallScope(), () => {
-      expect(run.takeRefused()).toBe(false);
+    const scope = new CallScope();
+    inCallScope(scope, () => {
+      expect(scope.declined).toBe(false);
       expect(run.refuse('no')).toBe('no');
-      expect(run.takeRefused()).toBe(true);
-      expect(run.takeRefused()).toBe(false);
     });
+    expect(scope.declined).toBe(true);
   });
 
   it('counts a refusal only for the call that made it when calls run together', async () => {

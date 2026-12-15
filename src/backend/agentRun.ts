@@ -22,7 +22,7 @@ import {
   sourceKey, type Preparation,
 } from './presentSources';
 import {
-  addReads, callScope, currentCall, readsOfTurn, takeDeclined, unreadInTurn, withoutListedHandles, withoutListedReads,
+  addReads, callScope, currentCall, readsOfTurn, unreadInTurn, withoutListedHandles, withoutListedReads,
 } from './agentCalls';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
@@ -352,11 +352,6 @@ export class AgentRun {
   refuse(text: string): string {
     callScope().declined = true;
     return text;
-  }
-
-  /** whether the call running now declined; read once for each tool */
-  takeRefused(): boolean {
-    return takeDeclined();
   }
 
   /** a new step, shown as being worked on */
