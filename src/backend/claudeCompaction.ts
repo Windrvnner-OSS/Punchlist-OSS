@@ -59,9 +59,15 @@ export function withPrompt(
   return [...messages.slice(0, -1), { role: 'user', content: [...said, ...blocks] }];
 }
 
-/** the compaction blocks of a reply, as the API returned them: they go back unmodified with the next turn */
-export function compactionBlocks(content: readonly { type: string }[]): Anthropic.ContentBlockParam[] {
-  return content.filter((block) => block.type === 'compaction') as unknown as Anthropic.ContentBlockParam[];
+/**
+ * the compaction blocks of a reply, as the API returned them: they go back unmodified with the next turn. One with a
+ * null `content` is a compaction that failed; the API ignores it and the messages it would replace stay.
+ */
+export function compactionBlocks(
+  content: readonly { type: string; content?: unknown }[],
+): Anthropic.ContentBlockParam[] {
+  const made = content.filter((block) => block.type === 'compaction' && block.content != null);
+  return made as unknown as Anthropic.ContentBlockParam[];
 }
 
 type Iteration = { type?: string; input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null;

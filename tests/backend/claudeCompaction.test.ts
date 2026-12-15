@@ -224,6 +224,35 @@ describe('a compaction block in a reply', () => {
   });
 });
 
+describe('a compaction block the API returned with no summary', () => {
+  it('is ignored: the messages stay and it is no compaction (Anthropic’s replay rule)', async () => {
+    const sent: { messages: { role?: string; content: unknown }[] }[] = [];
+    const replies = [
+      {
+        content: [{ type: 'compaction', content: null, encrypted_content: null }, { type: 'text', text: 'ok' }],
+        usage: {
+          input_tokens: 2_000, output_tokens: 100,
+          iterations: [
+            { type: 'compaction', input_tokens: 90_000, output_tokens: 0 },
+            { type: 'message', input_tokens: 2_000, output_tokens: 100 },
+          ],
+        },
+      },
+      { content: [{ type: 'text', text: 'again' }], usage: { input_tokens: 2_200, output_tokens: 50 } },
+    ];
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/v1/models')) return Response.json(modelList());
+      sent.push(JSON.parse(String(init?.body)));
+      return streamed(replies.shift()!);
+    }) as typeof globalThis.fetch;
+    const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
+    const first = await service.converse!({ model: 'fast', prompt: 'a', earlier, compactAt: 125_000 });
+    expect(first.compacted).toBeUndefined();
+    await service.converse!({ model: 'fast', prompt: 'b', conversation: first.conversation, compactAt: 125_000 });
+    expect(sent[1].messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'user']);
+  });
+});
+
 describe('which Claude routes compact on the provider’s side', () => {
   const cloud = (provider: 'bedrock' | 'vertex') => cloudClaudeService({
     route: provider === 'bedrock' ? { provider, region: 'us-east-1' } : { provider },

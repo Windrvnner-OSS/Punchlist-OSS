@@ -489,17 +489,18 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const toolUses = calls.map((x): Anthropic.ToolUseBlockParam => (
         { type: 'tool_use', id: x.id, name: x.name, input: x.args }));
+      const compactionKept = compactionBlocks(r.content);
       const kept: Anthropic.ContentBlockParam[] = [
-        ...compactionBlocks(r.content), ...(text ? [{ type: 'text' as const, text }] : []), ...toolUses,
+        ...compactionKept, ...(text ? [{ type: 'text' as const, text }] : []), ...toolUses,
       ];
       const reply: Anthropic.MessageParam = { role: 'assistant', content: kept.length ? kept : '(no reply)' };
       // Anthropic: the messages before the last compaction block are dropped, the block stands for them
       // kept only once the turn is whole; an empty turn is refused by the API
-      c.messages = compactionBlocks(r.content).length ? [reply] : [...messages, reply];
+      c.messages = compactionKept.length ? [reply] : [...messages, reply];
       talks.set(id, c);
       return {
         text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
-        ...(didCompact(r.usage) ? { compacted: true as const } : {}),
+        ...(compactionKept.length && didCompact(r.usage) ? { compacted: true as const } : {}),
       };
     },
     /** #2275: a conversation the app has finished with is dropped */
