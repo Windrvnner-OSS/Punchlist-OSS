@@ -21,10 +21,28 @@ const lookupReply = z.object({
     reason: z.string().optional().describe('Why the party was kept or left out'),
   })).describe('The deal parties the lookup found'),
   operations: z.array(z.discriminatedUnion('action', [
-    z.object({ action: z.literal('add'), heading: z.string(), text: z.string() }),
-    z.object({ action: z.literal('replace'), heading: z.string(), shown: z.string(), text: z.string() }),
-    z.object({ action: z.literal('rename'), heading: z.string(), shown: z.string(), newHeading: z.string() }),
-    z.object({ action: z.literal('remove'), heading: z.string(), shown: z.string() }),
+    z.object({
+      action: z.literal('add').describe('Add a new section'),
+      heading: z.string().describe('The new section heading'),
+      text: z.string().describe('The new section text'),
+    }),
+    z.object({
+      action: z.literal('replace').describe('Replace the text of a section'),
+      heading: z.string().describe('The heading of the section to change'),
+      shown: z.string().describe('The text the section had when the lookup read it'),
+      text: z.string().describe('The new section text'),
+    }),
+    z.object({
+      action: z.literal('rename').describe('Rename a section'),
+      heading: z.string().describe('The heading of the section to rename'),
+      shown: z.string().describe('The text the section had when the lookup read it'),
+      newHeading: z.string().describe('The new heading'),
+    }),
+    z.object({
+      action: z.literal('remove').describe('Remove a section'),
+      heading: z.string().describe('The heading of the section to remove'),
+      shown: z.string().describe('The text the section had when the lookup read it'),
+    }),
   ])).describe('The changes to the deal details sections, each naming the section and the text it was read as'),
   refused: z.array(z.string()).optional().describe('Operations of the reply that could not be mapped to a section'),
 });
