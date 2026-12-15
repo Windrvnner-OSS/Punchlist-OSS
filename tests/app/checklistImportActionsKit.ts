@@ -5,20 +5,23 @@ import { listId } from '../../src/domain/checklist';
 import type { LineRead } from '../../src/domain/listRead';
 import { ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp } from './recoveryKit';
 
-export const ITEMS = 300;
+export const ITEMS = 2000;
 export const REPEATS = 20;
 export const DEALS = ['Proseware', 'Wingtip', 'Fabrikam'];
 export const HEADING = 'Project diligence';
 export const NOTE = 'Cover note for counsel';
 export const UNPLACED = 'A line the model never names';
-export const REWORDS = [{ at: 1, text: 'Confirm the executed agreement for item 1' }];
+/** The pasted list's own requests, in the portfolio's wording. */
+export const REQUESTS = portfolioQuestions().slice(0, ITEMS - REPEATS);
+export const REWORDS = [{ at: 1, text: `Please confirm: ${REQUESTS[1]}` }];
 
-/** 300 items, the last 20 worded as the first 20, under a heading, then a note and a line the model never names. */
+/** 2,000 items, the last 20 worded as the first 20, under a heading, then a note and a line the model never names. */
 export function pastedList() {
   const fresh = Array.from(
-    { length: ITEMS - REPEATS }, (_, index) => `Provide the executed agreement for item ${index}`);
+    { length: ITEMS - REPEATS }, (_, index) => REQUESTS[index]);
   const lines = [HEADING, ...fresh, ...fresh.slice(0, REPEATS), NOTE, UNPLACED];
   return { text: lines.join('\n'), lines };
 }
