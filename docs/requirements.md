@@ -109,6 +109,7 @@ server.
   Each tier needs an ID.
 - **Limits:**
   - Files must be under 50 MB, with 50 MB total per request.
+  - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
@@ -414,6 +415,7 @@ The gateway uses the OpenAI-compatible connector.
   - A reply ending with `finish_reason: MAX_TOKENS` counts as cut off.
   - North's My files has a 100MB limit across all files. A file can be up to 50 MB, subject to the organization's
     configured limit. Administrators set total storage and file count per user.
+  - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
   - The app's separate `limits.storedFiles` limit counts files, not their size, so North's own limits may be reached
     first.
 - **Retries:**
