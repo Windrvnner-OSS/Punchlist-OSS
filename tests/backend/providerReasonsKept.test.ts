@@ -159,3 +159,15 @@ describe('a failed HTTP call keeps the whole body the provider sent', () => {
     );
   });
 });
+
+describe('the ChatGPT route: a streamed `error` event', () => {
+  it('keeps its code and message instead of ending as a stream with no answer', async () => {
+    const service = openAiService({
+      base: 'https://plan.example.test/v1', key: tokenHolder({ token: 'plan-token', details: { kind: 'sso' } }),
+      models: MODELS, fetch: planServer([{ errorEvent: { code: 'ServerError503', message: 'it broke' } }]).fetch,
+      route: 'chatgpt', maxRetries: 0, retryMs: 1,
+    });
+    await expect(service.complete({ model: 'fast', prompt: 'q' }))
+      .rejects.toThrow('did not finish the reply (ServerError503): it broke');
+  });
+});

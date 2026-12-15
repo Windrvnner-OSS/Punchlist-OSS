@@ -167,7 +167,13 @@ function finalResponse(stream: string, token: string): string | undefined {
   for (const line of stream.split('\n')) {
     if (!line.startsWith('data:')) continue;
     try {
-      const event = JSON.parse(line.slice(5)) as { type?: string; item?: unknown; response?: Record<string, unknown> };
+      const event = JSON.parse(line.slice(5)) as {
+        type?: string; item?: unknown; response?: Record<string, unknown>; code?: unknown; message?: unknown;
+      };
+      // the Responses streaming reference's `error` event carries `code` and `message` itself, not in a response
+      if (event.type === 'error') {
+        return ending({ error: { code: event.code, message: event.message } }, 'failed', [], token);
+      }
       if (event.type === 'response.output_item.done' && event.item) finished.push(event.item);
       const status = event.type && endings[event.type];
       if (status && event.response) return ending(event.response, status, finished, token);
