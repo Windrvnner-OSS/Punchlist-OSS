@@ -75,13 +75,14 @@ it.each([false, true])('names the missing linked choice with no current draft (s
   expect(notices(family)).toEqual([{ docId: 'newer', notice }]);
 });
 
-it('does not signal a missing linked version if a sibling rendition is live', () => {
-  expect(notices(linked([older, missingNewer, sibling], withRenditions()))).toEqual([]);
+it('names only the gone rendition, not a lost current, if a sibling rendition of a linked version is live', () => {
+  const gone = [{ docId: 'sibling', notice: '"Terms v2.pdf" is no longer in the room.' }];
+  expect(notices(linked([older, missingNewer, sibling], withRenditions()))).toEqual(gone);
 });
 
-it('does not signal a missing newest version if a sibling rendition is live', () => {
+it('names only the gone rendition, not a lost current, if a sibling rendition of the newest is live', () => {
   const [family] = families([older, missingNewer, sibling], [], [withRenditions()]);
-  expect(notices(family)).toEqual([]);
+  expect(notices(family)).toEqual([{ docId: 'sibling', notice: '"Terms v2.pdf" is no longer in the room.' }]);
 });
 
 it('puts one notice on the first rendition when the entire newest version is gone', () => {
@@ -148,4 +149,10 @@ it('warns about every gone draft, naming the replacement only on the missing new
     { docId: 'middle', notice: '"Terms v1b.pdf" is no longer in the room.' },
     { docId: 'newer', notice: '"Terms v2.pdf" is no longer in the room; "Terms v1.pdf" is now current.' },
   ]);
+});
+
+it('warns about a gone rendition even when a live rendition keeps its version', () => {
+  const goneSibling = { ...sibling, gone: true };
+  const [family] = families([older, newer, goneSibling], [], [withRenditions()]);
+  expect(notices(family)).toEqual([{ docId: 'newer', notice: '"Terms v2.docx" is no longer in the room.' }]);
 });

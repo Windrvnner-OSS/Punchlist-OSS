@@ -174,9 +174,12 @@ function historyDrafts(family: Family) {
   const missingId = wanted && noticeDocId(family, wanted);
   const notice = missingId === undefined ? undefined : missingNotice(family);
   // every gone draft says so; the newest or chosen one also says what is current now (#1801)
-  const noticeFor = ({ docId, gone, name }: FamilyDraft) => {
-    if (docId === missingId) return { notice };
-    return gone ? { notice: `"${name}" is no longer in the room.` } : {};
+  const goneSaid = ({ name }: FamilyDraft) => `"${name}" is no longer in the room.`;
+  // a live draft also says which of its renditions are gone, since only one row stands for the version
+  const noticeFor = (draft: FamilyDraft, others: readonly FamilyDraft[] = []) => {
+    if (draft.docId === missingId) return { notice };
+    const said = (draft.gone ? [draft] : others.filter(({ gone }) => gone)).map(goneSaid);
+    return said.length ? { notice: said.join(' ') } : {};
   };
   if (!family.versions) return family.drafts.map((draft) => ({ draft, ...noticeFor(draft) }));
   const drafts = new Map(family.drafts.map((draft) => [draft.docId, draft]));
@@ -189,7 +192,7 @@ function historyDrafts(family: Family) {
       ?? members.find(({ docId }) => docId === family.selectedDocId) ?? members[0];
     return draft ? [{
       draft,
-      ...noticeFor(draft),
+      ...noticeFor(draft, members),
       renditionIds: version.renditions,
       attachmentIds: version.attachments ?? [],
       completeness: version.completeness,
