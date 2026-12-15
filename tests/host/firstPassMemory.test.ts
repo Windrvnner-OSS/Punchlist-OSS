@@ -194,7 +194,9 @@ test.each(['finished first pass', 'draft document search', 'standalone finding s
       expect(save.mock.calls.length).toBeGreaterThan(1);
       const saved = Object.values(store.get().ops).filter((op) => op.command === 'ApplyAgentMemory');
       if (source === 'finished first pass') expect(saved).toHaveLength(1);
-      expect(store.get().deals[dealId].memory).toEqual(changes);
+      // Topics from separate saves may land in either order.
+      expect(store.get().deals[dealId].memory).toHaveLength(changes.length);
+      expect(store.get().deals[dealId].memory).toEqual(expect.arrayContaining(changes));
       for (const { id } of saved) {
         expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
           text: expect.stringMatching(/^Updated deal memory /), action: { label: 'Undo', opId: id },
