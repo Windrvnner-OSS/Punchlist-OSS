@@ -85,7 +85,8 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   if (key) {
     // a signed-in person gets each tier's own model; only the env-key live run is light
     const models = o.token ? tiers : liveModels(env, tiers);
-    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models, efforts }) };
+    const effortsToSend = o.token ? efforts : undefined;
+    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models, efforts: effortsToSend }) };
   }
   // the stand-in names nobody, so the person shown is the PC's signed-in user (no guessed identities)
   return { service: new StandInService(() => '', '') };
@@ -109,6 +110,6 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
   const route = provider === 'bedrock' ? { provider, region: c.bedrock.region } as const : { provider } as const;
   const probeModel = provider === 'bedrock' ? c.bedrock.probeModel : undefined;
   return {
-    service: cloudClaudeService({ ...options, route, address, probeModel }),
+    service: cloudClaudeService({ ...options, route, address, probeModel, efforts }),
   };
 }

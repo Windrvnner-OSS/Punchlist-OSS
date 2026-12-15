@@ -355,7 +355,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   /** the direct service sends the model's set effort in the documented field; a cloud transport sends none */
   const withEffort = (input: Anthropic.MessageCreateParamsNonStreaming): Anthropic.MessageCreateParamsNonStreaming => {
     const effort = effortForModel(o.models, o.efforts, input.model);
-    return effort ? { ...input, output_config: { ...input.output_config, effort: effort as 'low' } } : input;
+    // the value is the person's, as the service names it; a level the service refuses comes back as its own error
+    const named = effort as NonNullable<Anthropic.MessageCreateParamsNonStreaming['output_config']>['effort'];
+    return effort ? { ...input, output_config: { ...input.output_config, effort: named } } : input;
   };
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
     o.transport ? o.transport.messages(input) : streamed(withEffort(input));

@@ -450,7 +450,7 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
-| `models.fastEffort`, `models.standardEffort`, `models.thoroughEffort` | The reasoning effort for each tier's model, like `low`, `medium` or `high`, as the service names it. Blank sends none. Sent by direct Claude (`output_config.effort`) and by OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account (`reasoning.effort`; `reasoning_effort` on chat completions). Not sent to North, Bedrock or Vertex AI. |
+| `models.fastEffort`, `models.standardEffort`, `models.thoroughEffort` | The reasoning effort for each tier's model, like `low`, `medium` or `high`, as the service names it. Blank sends none. Sent by direct Claude and Bedrock (`output_config.effort`) and by OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account (`reasoning.effort`; `reasoning_effort` on chat completions). Not sent to North or Vertex AI. |
 | `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default), `'hybrid'`, or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |

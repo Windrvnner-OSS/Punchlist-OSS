@@ -396,10 +396,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   to hybrid (results sent as a user message), then to tool calls written as JSON in the reply (`models.toolCalls`).
 - Decision: The reasoning effort of each tier's model is a control-file setting (`models.fastEffort`,
   `standardEffort`, `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level
-  is built in. Tiers that use the same model have the same effort. Direct Claude sends it as `output_config.effort`,
-  and OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account send `reasoning.effort`
-  (`reasoning_effort` on chat completions). North, Bedrock and Vertex AI send none: their published documentation
-  defines no such request field (Cohere) or no request shape for it (Bedrock, Vertex AI) (#2447).
+  is built in. Tiers that use the same model have the same effort. Direct Claude and Bedrock send it as
+  `output_config.effort`. OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account send
+  `reasoning.effort` (`reasoning_effort` on chat completions). North and Vertex AI send none: their published
+  documentation defines no such request field (Cohere) or shows no request shape for it (Vertex AI) (#2447).
 
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).

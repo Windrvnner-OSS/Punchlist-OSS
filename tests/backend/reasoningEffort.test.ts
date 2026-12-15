@@ -101,3 +101,50 @@ describe('the reasoning effort on direct Claude', () => {
     expect(api.sent[1]).not.toHaveProperty('output_config');
   });
 });
+
+describe('the reasoning effort from the control file, per service', () => {
+  const answer = () => Response.json({
+    content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 },
+  });
+  const bodiesFrom = async (
+    service: 'bedrock' | 'vertex', effort: string,
+  ) => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = (async (_: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return answer();
+    }) as typeof globalThis.fetch;
+    const models = {
+      ...control.models, service, address: 'https://cloud.example/models', fast: 'fast-model', fastEffort: effort,
+    };
+    const config = { ...control, models, bedrock: { ...control.bedrock, region: 'us-east-1' } };
+    const token = tokenHolder({ token: 'k', details: { kind: 'apiKey' } });
+    await modelService({ config, fetch, token }).service.complete({ model: 'fast', prompt: 'q' });
+    return bodies;
+  };
+
+  it('sends output_config.effort to Bedrock', async () => {
+    expect((await bodiesFrom('bedrock', 'high'))[0].output_config).toEqual({ effort: 'high' });
+  });
+
+  it('sends nothing to Vertex AI, and nothing to Bedrock when blank', async () => {
+    expect((await bodiesFrom('vertex', 'high'))[0]).not.toHaveProperty('output_config');
+    expect((await bodiesFrom('bedrock', ''))[0]).not.toHaveProperty('output_config');
+  });
+
+  it('reaches direct Claude, on a tool-result turn too, from the control file', async () => {
+    const api = fakeApi([{ tool: { id: 'tu_1', name: 'search', input: {} } }, { text: 'done' }]);
+    const models = {
+      ...control.models, service: 'claude' as const, thorough: 'claude-opus-5-5', thoroughEffort: 'high',
+    };
+    const token = tokenHolder({ token: 'k', details: { kind: 'apiKey' } });
+    const { service } = modelService({ config: { ...control, models }, fetch: api.fetch, token });
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
+    const first = await service.converse!({ model: 'claude-opus-5-5', prompt: 'hi', tools });
+    await service.converse!({
+      model: 'claude-opus-5-5', prompt: 'next', conversation: first.conversation, tools,
+      results: first.calls?.map((c) => ({ id: c.id, text: 'found' })),
+    });
+    expect(api.sent.map((body) => body.output_config)).toEqual([{ effort: 'high' }, { effort: 'high' }]);
+  });
+});

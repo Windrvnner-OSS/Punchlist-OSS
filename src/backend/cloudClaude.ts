@@ -1,4 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
+import { effortForModel, type TierEfforts } from './modelEffort';
 import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
@@ -30,6 +31,8 @@ interface CloudClaudeOptions {
   convert?: Converter;
   fetch?: typeof fetch;
   probeModel?: string;
+  /** the reasoning effort for each tier's model, sent on Bedrock only; blank sends none */
+  efforts?: TierEfforts;
   retryMs?: number;
   /** how a wait before a retry is made; a test hands in its own */
   sleep?: (ms: number) => Promise<void>;
@@ -47,7 +50,9 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;
-      return request<Anthropic.Message>(o, model, payload);
+      // Bedrock documents `output_config.effort` in its InvokeModel body; Vertex AI's page documents none (decisions.md)
+      const effort = o.route.provider === 'bedrock' ? effortForModel(o.models, o.efforts, model) : undefined;
+      return request<Anthropic.Message>(o, model, effort ? { ...payload, output_config: { effort } } : payload);
     },
     async checkSignIn() {
       // Both providers have token-count endpoints that authorize the caller without running inference.
