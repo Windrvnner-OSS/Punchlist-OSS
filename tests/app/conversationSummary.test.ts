@@ -12,10 +12,13 @@ const summarized = (upTo: string) => ok({
   thread: { id: 'kept', model: 'standard', tokens: 20, opened: [], questions: [] },
 });
 
+/** the summary covers the whole chat up to the person's own message, as a whole-chat summary does */
+const summarizedUpToAsked: AiService['answer'] = async (input) => summarized(input.asked ?? 'missing');
+
 it('keeps a long chat’s summary and gives it, with the message ids, to the next question', async () => {
   const shared = new Mem();
   const open = () => conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'jdoe' });
-  const answer = vi.fn<AiService['answer']>().mockResolvedValue(summarized('first'));
+  const answer = vi.fn<AiService['answer']>(summarizedUpToAsked);
   const { store } = make({ conversations: open(), ai: { answer } });
   const scope = { kind: 'all', conv: 'csummary' } as const;
   const key = convKey(scope);
@@ -23,12 +26,16 @@ it('keeps a long chat’s summary and gives it, with the message ids, to the nex
   await ask(store, scope, 'First question');
   await ask(store, scope, 'Second question');
   const second = answer.mock.calls[1][0];
-  expect(second.summary).toEqual({ text: 'The talk so far.', upTo: 'first' });
+  // the first turn's checkpoint is the id of the first question, a message of the reloaded transcript
+  const firstId = answer.mock.calls[0][0].asked;
+  expect(firstId).toEqual(expect.any(String));
+  expect(second.summary).toEqual({ text: 'The talk so far.', upTo: firstId });
+  expect(second.history[0].id).toBe(firstId);
   expect(second.history.every((message) => typeof message.id === 'string' && message.id.length > 0)).toBe(true);
 
   const peer = open();
   const saved = resultValue(await peer.load())[key];
-  expect(saved.find((message) => message.role === 'ai')?.summary).toEqual({ text: 'The talk so far.', upTo: 'first' });
+  expect(saved.find((message) => message.role === 'ai')?.summary).toEqual({ text: 'The talk so far.', upTo: firstId });
 
   // a message the summary covers is corrected on a peer: the summary no longer stands for it
   resultValue(await peer.save(key, [{ ...saved[0], text: 'Corrected first question' }]));
