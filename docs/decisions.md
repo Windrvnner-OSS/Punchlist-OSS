@@ -43,6 +43,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
+  That confirmation's `impact` shows the likely duplicate's counterparty, creation timestamp and technology as stored,
+  the new deal's technology, and how many documents are the same: `documentsMatched` of the existing deal's data room
+  found among the `documentsInNewFolders` (null when the new folders do not hold that data room) (#1739).
 - A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
   The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
   (#1018, #2264).
@@ -155,8 +158,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never a sector, a financing form or a worked example from one deal type. The sponsor lookup in key information is a
   recorded input and stays (#2366).
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38). Where two deals come to share one file (two PCs linked it before syncing), only the deal with the lowest id updates it; an update for another deal is refused and asks for a different file (#742).
-- `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
-  imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
+- `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .xlsb, .ods or .csv) by path. `log --folder` creates the first log in the typed
   folder or records a move of the linked log (#1739).
 - Updates add no columns and never write to a formula cell. To reply to one party, pass `from` to `ExportQuestions`.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
@@ -192,6 +194,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the CSV is left as it is, is named as the update's archive copy, and the deal's log is the workbook from then on.
   The workbook is read back and must hold the CSV's cells with the update made and nothing else, else nothing is
   saved. An update with nothing to write converts nothing. Reading a CSV is unchanged.
+- Decision: An .xls or .xlsb Q&A log is converted to xlsx the same way: an update saves a new `<name>.xlsx` beside it
+  (the first free name), made by re-exporting the whole workbook and editing the .xlsx directly, so a formula cell is
+  never written. The original is left as it is, is the update's archive copy, and the workbook is the deal's log from
+  then on. The read-back compares cell text only, not comments or formatting.
 - Decision: In a CSV file a quote opens a quoted cell only at the start of the cell, or as the second quote of a doubled
   one. Anywhere else it is cell text, as in 12" pipe. The reader follows this one rule.
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
@@ -575,7 +581,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
-- North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
+- North uploads spreadsheets as the original file. An .xlsb is converted to .xlsx first, because North's supported
+  files list omits it (#1797).
 - Word tracked changes are fact, and clean drafts establish the deal's terms. A blackline is a reading and cannot
   settle an item or close a finding by itself. A control-file switch selects pipeline A or B (default A).
 - Comparison recognition and side pairing check document evidence. Own provenance requires verified original and

@@ -86,9 +86,9 @@ it.skipIf(!hasOffice)('keeps display CSV on source coordinates', async () => {
   });
 }, processTimeout);
 
-it.skipIf(!hasOffice)('numbers direct workbook rows at source coordinates and preserves North text', async () => {
+it.skipIf(!hasOffice)('numbers direct workbook rows at source coordinates and sends North the original file', async () => {
   const file = { name: 'Numbered.xlsx', bytes: coordinateWorkbook(true) };
-  await withWorkbook(file.name, file.bytes, async (source, converter) => {
+  await withWorkbook(file.name, file.bytes, async (_source, converter) => {
     const direct = await directWorkbookReader(converter)(file);
     expect(direct).toMatchObject({ ok: true });
     if (!direct.ok) throw new Error(JSON.stringify(direct.error));
@@ -104,7 +104,7 @@ it.skipIf(!hasOffice)('numbers direct workbook rows at source coordinates and pr
       '7: \t\t\t\t\t\t1,234.50',
     ]);
 
-    const uploads: string[] = [];
+    const uploads: Uint8Array[] = [];
     const { service } = modelService({
       service: 'north',
       address: 'https://north.example.test',
@@ -115,15 +115,12 @@ it.skipIf(!hasOffice)('numbers direct workbook rows at source coordinates and pr
         if (!(body instanceof FormData)) throw new Error('Expected a multipart upload');
         const upload = body.get('file');
         if (!(upload instanceof File)) throw new Error('Expected a file in the upload');
-        uploads.push(await upload.text());
+        uploads.push(new Uint8Array(await upload.arrayBuffer()));
         return Response.json({ id: 'file', status: 'processed' });
       },
     });
     await service.upload(file);
-    // Before direct workbook numbering, North received the display CSV grid as tab-separated text.
-    const [display] = await converter.sheets!(source, true);
-    const legacyRows = display.grid.map((row) => row.join('\t'));
-    expect(uploads).toEqual([['Sheet "Display"', ...legacyRows].join('\n')]);
+    expect(uploads).toEqual([file.bytes]);
   });
 }, processTimeout);
 

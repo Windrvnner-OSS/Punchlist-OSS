@@ -85,8 +85,8 @@ The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a st
 `questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
 The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
 pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
-cells omit attached citations and retain literal brackets. An update to a CSV Q&A log is saved as a new .xlsx beside
-the CSV, which stays as it was; `log` then shows the workbook, and the CSV is no longer read or updated.
+cells omit attached citations and retain literal brackets. An update to a CSV, .xls or .xlsb Q&A log is saved as a new .xlsx
+beside it, which stays as it was; `log` then shows the workbook, and the original is no longer read or updated.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
@@ -111,6 +111,10 @@ Records and operations are saved before a command reports success. `add deals`, 
 also return the new record's permanent `id`. `add questions` returns its assigned `number`.
 To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
 including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
+
+When `add deals` finds a likely duplicate, its confirmation lists that deal and an `Impact:` line (also `impact` in
+JSON) with `twin`: `counterparty`, `createdAt`, `technology`, `newTechnology`, `documentsMatched` and
+`documentsInNewFolders`. The count is the data-room documents paired by name and size (see decisions).
 
 ### Kept text and notices
 

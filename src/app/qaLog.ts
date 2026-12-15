@@ -182,7 +182,7 @@ function newLogName(store: Store, deal: Deal) {
   return `${deal.name}${twin ? ` (${twin})` : ''} Q&A log`;
 }
 
-/** `moved` is set when the update saved a .csv log as a workbook: the deal's log is now that workbook */
+/** `moved` is set when the update saved a .csv, .xls or .xlsb log as a workbook: the deal's log is now that workbook */
 type WriteResult = ExportResult & { retryLink?: QaLog; retainedRetryAfter?: number; moved?: true };
 
 export function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
@@ -250,8 +250,8 @@ async function writeLogFile(
 }
 
 /**
- * The log a retried take runs against: the one just written to. A .csv log saved as a workbook (`file`) is retried
- * on the workbook, so it is never saved a second time.
+ * The log a retried take runs against: the one just written to. A .csv, .xls or .xlsb log saved as a workbook
+ * (`file`) is retried on the workbook, so it is never saved a second time.
  */
 function retryTarget(store: Store, dealId: string, log: QaLog, file: string | undefined, current: () => boolean) {
   if (file) return logOf(store, dealId);

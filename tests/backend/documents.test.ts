@@ -1922,7 +1922,7 @@ describe('who is using the app', () => {
   it('when the service cannot say who it is, the PC’s signed-in user is used; when it offers no models, that is an error', async () => {
     const svc = new StandInService(); svc.whoami = async () => { throw new Error('401'); };
     expect(val(await nodeSession({ service: svc, local: local(), signedIn: () => 'j.doe' }).load()).user).toMatchObject(
-      { name: 'j.doe', initials: 'JD' },
+      { name: 'j.doe', initials: 'J' },
     );
     const odd = new StandInService(() => '', 'adoe', {
       models: [{ id: 'only', name: 'Only' }],
@@ -1934,7 +1934,8 @@ describe('who is using the app', () => {
     expect(val(await nodeSession({ service: odd, local: local() }).load()).defaultModel).toBe('only');
     const down = new StandInService(); down.models = async () => { throw new Error('down'); }; const r = await nodeSession({ service: down, local: local() }).load();
     expect(!r.ok && r.error.kind).toBe('unreachable');
-    expect([initialsOf('a.doe'), initialsOf('adoe'), initialsOf('Jane de la Roe'), initialsOf('')]).toEqual(['AD', 'A', 'JR', '']);
+    const names = ['jdoe@example.com', 'a.doe', 'adoe', 'Jane de la Roe', ''];
+    expect(names.map(initialsOf)).toEqual(['J', 'A', 'A', 'JR', '']);
   });
 });
 

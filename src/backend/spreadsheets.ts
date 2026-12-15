@@ -124,9 +124,9 @@ export const directXlsx = (ext: string, bytes: Uint8Array): boolean =>
 
 /**
  * A Q&A log with `steps` made in it, as bytes of the same kind of file. An .xlsx or .xlsm is edited directly, so
- * every part but the cells written stays byte for byte; anything else (.xls, .ods) goes through LibreOffice, which
- * saves the whole workbook again. A CSV is never edited here: `saveQaLog` saves it as a workbook. The file given is
- * never written to.
+ * every part but the cells written stays byte for byte; an .ods goes through LibreOffice, which
+ * saves the whole workbook again. A CSV, .xls or .xlsb is never edited here: `saveQaLog` saves it as a workbook.
+ * The file given is never written to.
  */
 export async function editLog(convert: Converter, file: string, sheet: string, steps: SheetEdit[]): Promise<Uint8Array> {
   const ext = path.extname(file).toLowerCase(); const bytes = new Uint8Array(fs.readFileSync(file));
