@@ -34,7 +34,6 @@ afterEach(() => {
 });
 
 const lockOptions = (): EditLockOptions => ({
-  intentDir: path.join(root, 'intents'),
   user: 'me',
   host: 'pc1',
   profile: 'file:///profile-a',
@@ -46,10 +45,6 @@ const AFTER: Sheet['grid'] = [HEADER, ['1', 'Who?', 'Me']];
 const STEPS = [{ kind: 'cell' as const, row: 1, col: 2, value: 'Me' }];
 const sidecars = (names: string[]) => names.filter((name) => name.startsWith('~$') || name.startsWith('.~lock.'));
 const here = () => sidecars(fs.readdirSync(folder)).sort();
-const intentFiles = () => {
-  const dir = lockOptions().intentDir;
-  return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-};
 
 /** A converter that reads and edits no real workbook: the file named out* shows the edited cells. */
 function stubConverter(during: () => Promise<void> | void = () => undefined, csv = false) {
@@ -171,10 +166,9 @@ describe('our own claim', () => {
     const { logs, locks } = service(convert);
     const result = await logs.save(request);
     expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect(seen).toEqual([[`~$${LOG}`]]);
+    expect(seen).toEqual([[`.~lock.${LOG}#`, `~$${LOG}`]]);
     expect(liveBytes()).toBe('edited workbook');
     expect(here()).toEqual([]);
-    expect(intentFiles()).toEqual([]);
     expect(locks.active(folder, LOG)).toBeUndefined();
   });
 
@@ -197,7 +191,7 @@ describe('our own claim', () => {
     const { convert } = stubConverter(() => gate.promise);
     const { logs } = service(convert);
     const first = logs.save(request);
-    await vi.waitFor(() => expect(here()).toEqual([`~$${LOG}`]));
+    await vi.waitFor(() => expect(here()).toEqual([`.~lock.${LOG}#`, `~$${LOG}`]));
     expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'me' } });
     gate.resolve();
     expect(await first).toMatchObject({ ok: true, value: { status: 'written' } });
@@ -214,19 +208,18 @@ describe('reading never locks', () => {
     await logs.read(at, { sheet: 'Log', headerRow: 1 });
     await logs.settle?.({ ...at, kept: [] });
     expect(here()).toEqual([]);
-    expect(intentFiles()).toEqual([]);
     expect(request.stamp).toBe(sha256(fs.readFileSync(path.join(folder, LOG))));
   });
 });
 
-describe('the owner file by extension', () => {
+describe('the lock files by extension', () => {
   it.each([
-    ['Log.xlsx', '~$Log.xlsx'],
-    ['Log.xlsm', '~$Log.xlsm'],
-    ['Log.xls', '.~lock.Log.xls#'],
-    ['Log.ods', '.~lock.Log.ods#'],
-    ['Log.csv', '.~lock.Log.csv#'],
-  ])('%s is written under %s while the save works', async (file, sidecar) => {
+    ['Log.xlsx', ['.~lock.Log.xlsx#', '~$Log.xlsx']],
+    ['Log.ods', ['.~lock.Log.ods#', '~$Log.ods']],
+    ['Log.xlsm', ['.~lock.Log.xlsm#']],
+    ['Log.xls', ['.~lock.Log.xls#']],
+    ['Log.csv', ['.~lock.Log.csv#']],
+  ])('%s holds %j while the save works', async (file, held) => {
     const request = logIn(file);
     const seen: string[][] = [];
     const { convert } = stubConverter(() => {
@@ -234,21 +227,19 @@ describe('the owner file by extension', () => {
     }, file.endsWith('.csv'));
     const result = await service(convert).logs.save(request);
     expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect(seen).toEqual([[sidecar]]);
+    expect(seen).toEqual([held]);
     expect(here()).toEqual([]);
   });
 });
 
 describe('a crash', () => {
-  it('leaves a claim that a fresh service in the same intent folder takes over at once', async () => {
+  it('leaves a claim that a fresh service takes over at once, though its time differs', async () => {
     const request = logIn();
-    const crashed = editLocks(lockOptions());
+    const crashed = editLocks({ ...lockOptions(), now: () => new Date(2025, 5, 1, 8, 0) });
     expect(crashed.acquire(folder, LOG).status).toBe('held');
-    expect(here()).toEqual([`~$${LOG}`]);
-    const started = Date.now();
+    expect(here()).toEqual([`.~lock.${LOG}#`, `~$${LOG}`]);
     const { logs } = service(stubConverter().convert, editLocks(lockOptions()));
     expect(await logs.save(request)).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect(Date.now() - started).toBeLessThan(5000);
     expect(here()).toEqual([]);
   });
 });

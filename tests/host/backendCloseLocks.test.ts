@@ -41,14 +41,16 @@ function start() {
   const backend = composeBackend({ ...options.backendOptions(options.folder), convert });
   const steps = [{ kind: 'cell' as const, row: 1, col: 2, value: 'Me' }];
   const request = { folder: log, file: 'Log.xlsx', sheet: 'Log', steps, stamp: sha256(Buffer.from('original')) };
-  return { backend, gate, reached, request, owner: path.join(log, '~$Log.xlsx') };
+  const owner = path.join(log, '~$Log.xlsx');
+  return { backend, gate, reached, request, owner, native: path.join(log, '.~lock.Log.xlsx#') };
 }
 
 it('close waits until a save in flight has released its owner file', async () => {
-  const { backend, gate, reached, request, owner } = start();
+  const { backend, gate, reached, request, owner, native } = start();
   const saving = backend.qaLogs!.save(request);
   await reached.promise;
   expect(fs.existsSync(owner)).toBe(true);
+  expect(fs.existsSync(native)).toBe(true);
   let closed = false;
   const closing = backend.close().then(() => {
     closed = true;

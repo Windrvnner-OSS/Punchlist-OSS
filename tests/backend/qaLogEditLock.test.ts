@@ -3,16 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type EditLockOptions, editLocks, workbookKey } from '../../src/backend/qaLogEditLock';
-import { excelOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
+import { excelOwnerBytes, nativeOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 
 let root: string;
 let folder: string;
-let intentDir: string;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'edit-lock-'));
   folder = path.join(root, 'share');
-  intentDir = path.join(root, 'intents');
   fs.mkdirSync(folder);
 });
 
@@ -22,7 +20,6 @@ afterEach(() => {
 });
 
 const options = (more: Partial<EditLockOptions> = {}): EditLockOptions => ({
-  intentDir,
   user: 'me',
   host: 'pc1',
   profile: 'file:///profile-a',
@@ -32,8 +29,12 @@ const options = (more: Partial<EditLockOptions> = {}): EditLockOptions => ({
 
 const excelSidecar = (file: string) => path.join(folder, `~$${file}`);
 const nativeSidecar = (file: string) => path.join(folder, `.~lock.${file}#`);
-const intentFiles = () =>
-  fs.existsSync(intentDir) ? fs.readdirSync(intentDir).filter((name) => name.endsWith('.json')) : [];
+const names = () => fs.readdirSync(folder).sort();
+const NATIVE_ME = ',me,pc1,05.01.2026 09:07,file:///profile-a;';
+
+/** A native lock as another LibreOffice would write it. */
+const foreignNative = (user: string, host: string, profileUrl: string) =>
+  nativeOwnerBytes({ user, host, at: new Date(2026, 0, 5, 9, 7), profileUrl });
 
 function heldClaim(locks: ReturnType<typeof editLocks>, file: string) {
   const result = locks.acquire(folder, file);
@@ -42,25 +43,24 @@ function heldClaim(locks: ReturnType<typeof editLocks>, file: string) {
 }
 
 describe('acquire and release', () => {
-  it('writes the Excel owner file for an .xlsx log', () => {
-    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('held');
-    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(excelOwnerBytes('me'));
-    expect(fs.existsSync(nativeSidecar('log.xlsx'))).toBe(false);
+  it.each(['log.xlsx', 'log.ods', 'LOG.XLSX'])('writes both lock files for %s', (file) => {
+    expect(editLocks(options()).acquire(folder, file).status).toBe('held');
+    expect(fs.readFileSync(nativeSidecar(file), 'utf8')).toBe(NATIVE_ME);
+    expect(fs.readFileSync(excelSidecar(file))).toEqual(excelOwnerBytes('me'));
   });
 
-  it('writes the LibreOffice lock file for a .csv log', () => {
-    expect(editLocks(options()).acquire(folder, 'log.csv').status).toBe('held');
-    expect(fs.readFileSync(nativeSidecar('log.csv'), 'utf8')).toBe(',me,pc1,05.01.2026 09:07,file:///profile-a;');
-    expect(fs.existsSync(excelSidecar('log.csv'))).toBe(false);
+  it.each(['log.xlsm', 'log.xls', 'log.csv'])('writes only the native lock for %s', (file) => {
+    expect(editLocks(options()).acquire(folder, file).status).toBe('held');
+    expect(fs.readFileSync(nativeSidecar(file), 'utf8')).toBe(NATIVE_ME);
+    expect(fs.existsSync(excelSidecar(file))).toBe(false);
   });
 
-  it('removes the owner file and the intent on release', () => {
+  it('removes both lock files on release', () => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
-    expect(intentFiles()).toHaveLength(1);
+    expect(claim.files.map((held) => path.basename(held.path)).sort()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
     locks.release(claim);
-    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
-    expect(intentFiles()).toHaveLength(0);
+    expect(names()).toEqual([]);
     expect(locks.active(folder, 'log.xlsx')).toBeUndefined();
   });
 
@@ -70,44 +70,72 @@ describe('acquire and release', () => {
     expect(locks.active(folder, 'log.xlsx')).toEqual(claim);
   });
 
-  it('leaves an owner file with different bytes alone on release', () => {
+  it('leaves a replaced native lock alone on release, and still removes our own other file', () => {
+    const locks = editLocks(options());
+    const claim = heldClaim(locks, 'log.xlsx');
+    const foreign = foreignNative('sam', 'pc2', 'file:///x');
+    fs.writeFileSync(nativeSidecar('log.xlsx'), foreign);
+    locks.release(claim);
+    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
+    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
+  });
+
+  it('leaves a replaced owner file alone on release', () => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
     const foreign = excelOwnerBytes('other');
     fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
     locks.release(claim);
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
-    expect(intentFiles()).toHaveLength(0);
+    expect(fs.existsSync(nativeSidecar('log.xlsx'))).toBe(false);
   });
 
-  it('does nothing when the owner file is already gone', () => {
+  it('does nothing when the lock files are already gone', () => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
-    fs.rmSync(excelSidecar('log.xlsx'));
+    for (const name of names()) fs.rmSync(path.join(folder, name));
     expect(() => locks.release(claim)).not.toThrow();
-    expect(intentFiles()).toHaveLength(0);
   });
 });
 
 describe('another holder', () => {
-  it("is busy with the name when Excel's owner file is present, and changes nothing", () => {
+  it.each([
+    ['another host', foreignNative('me', 'pc2', 'file:///profile-a')],
+    ['another user', foreignNative('sam', 'pc1', 'file:///profile-a')],
+    ['another profile', foreignNative('me', 'pc1', 'file:///profile-b')],
+  ])('is busy and touches nothing for a native lock from %s', (_label, foreign) => {
+    fs.writeFileSync(nativeSidecar('log.xlsx'), foreign);
+    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
+    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
+    expect(names()).toEqual(['.~lock.log.xlsx#']);
+  });
+
+  it("is busy with the name when Excel's owner file is present, and removes what this call created", () => {
     const foreign = excelOwnerBytes('other');
     fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
     expect(editLocks(options()).acquire(folder, 'log.xlsx')).toEqual({ status: 'busy', by: 'other' });
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
-    expect(intentFiles()).toHaveLength(0);
+    expect(names()).toEqual(['~$log.xlsx']);
   });
 
   it('is busy without a name for an empty foreign file, and changes nothing', () => {
     fs.writeFileSync(excelSidecar('log.xlsx'), '');
     expect(editLocks(options()).acquire(folder, 'log.xlsx')).toEqual({ status: 'busy', by: undefined });
-    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toHaveLength(0);
+    expect(names()).toEqual(['~$log.xlsx']);
   });
 
-  it('probes both owner files: a foreign ~$ file blocks a .csv log', () => {
-    fs.writeFileSync(excelSidecar('log.csv'), excelOwnerBytes('other'));
-    expect(editLocks(options()).acquire(folder, 'log.csv')).toEqual({ status: 'busy', by: 'other' });
-    expect(fs.existsSync(nativeSidecar('log.csv'))).toBe(false);
+  it('is busy for a foreign ~$ file on an .xlsm log, which gets no owner file of ours', () => {
+    fs.writeFileSync(excelSidecar('log.xlsm'), excelOwnerBytes('other'));
+    expect(editLocks(options()).acquire(folder, 'log.xlsm')).toEqual({ status: 'busy', by: 'other' });
+    expect(names()).toEqual(['~$log.xlsm']);
+  });
+
+  it('keeps an adopted native lock when the other file is foreign', () => {
+    heldClaim(editLocks(options()), 'log.xlsx');
+    fs.rmSync(excelSidecar('log.xlsx'));
+    fs.writeFileSync(excelSidecar('log.xlsx'), excelOwnerBytes('other'));
+    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
+    expect(names()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
   });
 
   it('is busy for a second acquire of one workbook on one service', () => {
@@ -118,7 +146,7 @@ describe('another holder', () => {
 });
 
 describe('publishing', () => {
-  it('links a complete staged file into place, so the owner file is never empty', () => {
+  it('links a complete staged file into place, so a lock file is never empty', () => {
     const realLink = fs.linkSync;
     const seen: number[] = [];
     vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
@@ -127,10 +155,10 @@ describe('publishing', () => {
       realLink(from, to);
     });
     expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('held');
-    expect(seen).toEqual([165]);
+    expect(seen).toEqual([NATIVE_ME.length, 165]);
   });
 
-  it('leaves no owner file or intent when neither link nor copy works, and keeps the error', () => {
+  it('leaves no lock file when neither link nor copy works, and keeps the error', () => {
     const failure = Object.assign(new Error('share cannot link'), { code: 'EIO' });
     vi.spyOn(fs, 'linkSync').mockImplementation(() => {
       throw failure;
@@ -148,21 +176,31 @@ describe('publishing', () => {
     }
     expect((thrown as Error).message).toContain('Could not write the owner file');
     expect(((thrown as Error).cause as Error).message).toContain('share cannot link');
-    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
-    expect(intentFiles()).toHaveLength(0);
+    expect(names().filter((name) => name.includes('log.xlsx'))).toEqual([]);
   });
 
-  it('is busy and removes its intent when someone takes the name between probe and link', () => {
+  it('is busy and removes the native lock it created when someone takes ~$ between probe and link', () => {
     const realLink = fs.linkSync;
     const foreign = excelOwnerBytes('racer');
     vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
-      fs.writeFileSync(to, foreign);
+      if (String(to).includes('~$')) fs.writeFileSync(to, foreign);
       realLink(from, to);
     });
     expect(editLocks(options()).acquire(folder, 'log.xlsx')).toEqual({ status: 'busy', by: 'racer' });
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
-    expect(intentFiles()).toHaveLength(0);
-    expect(fs.readdirSync(folder)).toEqual(['~$log.xlsx']);
+    expect(names()).toEqual(['~$log.xlsx']);
+  });
+
+  it('is busy when someone takes the native name between probe and link', () => {
+    const realLink = fs.linkSync;
+    const foreign = foreignNative('racer', 'pc9', 'file:///z');
+    vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+      fs.writeFileSync(to, foreign);
+      realLink(from, to);
+    });
+    expect(editLocks(options()).acquire(folder, 'log.csv').status).toBe('busy');
+    expect(fs.readFileSync(nativeSidecar('log.csv'))).toEqual(foreign);
+    expect(names()).toEqual(['.~lock.log.csv#']);
   });
 });
 
@@ -173,20 +211,20 @@ describe('on a share that cannot hard-link', () => {
     });
   };
 
-  it('still holds the lock with the complete owner bytes', () => {
+  it('still holds both locks with the complete bytes', () => {
     cannotLink();
     expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('held');
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(excelOwnerBytes('me'));
-    expect(fs.readdirSync(folder)).toEqual(['~$log.xlsx']);
+    expect(fs.readFileSync(nativeSidecar('log.xlsx'), 'utf8')).toBe(NATIVE_ME);
+    expect(names()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
   });
 
-  it('is busy and leaves a pre-existing owner file untouched', () => {
+  it('is busy and leaves a pre-existing lock file untouched', () => {
     cannotLink();
-    const foreign = excelOwnerBytes('racer');
-    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
-    expect(editLocks(options()).acquire(folder, 'log.xlsx')).toEqual({ status: 'busy', by: 'racer' });
-    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
-    expect(intentFiles()).toHaveLength(0);
+    const foreign = foreignNative('racer', 'pc9', 'file:///z');
+    fs.writeFileSync(nativeSidecar('log.xlsx'), foreign);
+    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
+    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
   });
 });
 
@@ -201,34 +239,28 @@ describe('workbookKey', () => {
 });
 
 describe('after a crash', () => {
-  it('adopts its own leftover owner file without writing it again', () => {
-    heldClaim(editLocks(options()), 'log.xlsx');
-    const before = fs.statSync(excelSidecar('log.xlsx'));
+  it('adopts its own leftover lock files, whatever their time, without writing them again', () => {
+    heldClaim(editLocks(options({ now: () => new Date(2025, 5, 1, 8, 0) })), 'log.xlsx');
+    const before = fs.statSync(nativeSidecar('log.xlsx'));
     const fresh = editLocks(options());
     const claim = heldClaim(fresh, 'log.xlsx');
-    expect(fs.statSync(excelSidecar('log.xlsx')).ino).toBe(before.ino);
+    expect(fs.statSync(nativeSidecar('log.xlsx')).ino).toBe(before.ino);
     fresh.release(claim);
-    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
-    expect(intentFiles()).toHaveLength(0);
+    expect(names()).toEqual([]);
   });
 
-  it('is busy and leaves an owner file with one changed byte', () => {
+  it('adopts a leftover native lock on a .csv log', () => {
+    heldClaim(editLocks(options({ now: () => new Date(2025, 5, 1, 8, 0) })), 'log.csv');
+    expect(editLocks(options()).acquire(folder, 'log.csv').status).toBe('held');
+  });
+
+  it('is busy for a leftover from another profile and leaves it', () => {
     heldClaim(editLocks(options()), 'log.xlsx');
-    const changed = fs.readFileSync(excelSidecar('log.xlsx'));
-    changed[163] = 0x21;
-    fs.writeFileSync(excelSidecar('log.xlsx'), changed);
-    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
-    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(changed);
+    expect(editLocks(options({ profile: 'file:///profile-b' })).acquire(folder, 'log.xlsx').status).toBe('busy');
+    expect(names()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
   });
 
-  it('is busy when the intent came from another profile', () => {
-    heldClaim(editLocks(options()), 'log.xlsx');
-    const other = editLocks(options({ profile: 'file:///profile-b' }));
-    expect(other.acquire(folder, 'log.xlsx').status).toBe('busy');
-    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(true);
-  });
-
-  it('proceeds normally when an intent has no owner file', () => {
+  it('writes both again when only the owner file is missing', () => {
     heldClaim(editLocks(options()), 'log.xlsx');
     fs.rmSync(excelSidecar('log.xlsx'));
     expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('held');
