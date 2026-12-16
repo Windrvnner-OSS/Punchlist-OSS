@@ -2,7 +2,8 @@ import { fail, ok, type Result } from '../domain/result';
 import type { AgentKit, Ask, Sent, Unusable, WorkbookProjection } from './agentKit';
 import { addReadSources, type EarlierRead } from './documentReadRounds';
 import { requireDispatchedEvidence, requirePreparedEvidence } from './evidenceAvailability';
-import { readReplyCheck } from './keyInformation';
+import { KEY_INFORMATION, readReplyCheck } from './keyInformation';
+import type { DocumentMemoryRun } from './documentMemoryRun';
 import { withFewerChanges } from './limits';
 import type { createListedSend } from './listedSend';
 import type { ListedDispatch } from './rangeDispatch';
@@ -36,7 +37,7 @@ export type ReadAsking = {
   kind: string; ask: string; shape: string; keys: string[]; deals: string[];
   again?: ReadAgain; shared?: string;
   shown?: string[]; using: string; canRetry: boolean; why: NonNullable<Ask['why']>; comparisonNotices?: string[];
-  required?: ReadonlySet<string>; ranges?: boolean;
+  required?: ReadonlySet<string>; ranges?: boolean; memory?: DocumentMemoryRun;
 };
 /**
  * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
@@ -112,8 +113,9 @@ function readPrompt(
 ): string {
   const inAll = asking.deals.reduce((sum, d) => sum + records(d).length, 0);
   const room = asking.deals.length > 1 ? 'these data rooms' : 'the data room';
-  const need = round === 1 ? ' If a document you were not given is needed to answer, '
-    + 'add "need": ["a few words describing it"].' : '';
+  const need = round === 1 && asking.kind !== KEY_INFORMATION
+    ? ' If a document you were not given is needed to answer, add "need": ["a few words describing it"].'
+    : '';
   const workbooks = prior?.sent ?? [];
   const ranges = contract.ranges ? rangesPrompt([...sent, ...workbooks]) : '';
   const previousRanges = contract.ranges ? previousRangeListing(sent, workbooks, asking.deals.length > 1) : '';

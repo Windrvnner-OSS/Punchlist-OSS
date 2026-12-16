@@ -1,7 +1,8 @@
 /** Party and deal-memory commands: a topic is edited as text, party lines addressed by number (#1739). */
 import { z } from 'zod';
 import {
-  appendMemoryLine, isPartyBullet, memoryLines, memoryText, PARTIES_TOPIC, partyFormatProblem, partyRoles,
+  appendMemoryLine, applyMemoryChanges, isPartyBullet, memoryLines, memoryText, PARTIES_TOPIC, partyFormatProblem,
+  partyRoles, replaceTopic,
 } from '../../domain/dealMemory';
 import { DealId, type Deal } from '../../domain/model';
 import { namesMatch } from '../../domain/names';
@@ -10,7 +11,13 @@ import { define, type PlanCtx } from '../command';
 import type { State } from '../state';
 import { EditDeal } from './deals';
 
+export { applyMemoryChanges, replaceTopic } from '../../domain/dealMemory';
+
 const dealId = DealId.describe('The deal whose memory changes');
+export const memoryChangesInput = z.array(z.object({
+  topic: z.string().min(1).describe('The changed memory topic'),
+  text: z.string().nullable().describe('The full topic text or null when deleted'),
+})).describe('Changes to the deal memory topics');
 const line = z.number().int().positive().describe('The line number shown by memory parties');
 const oneLine = z.string().regex(/^[^\r\n]*$/, 'Enter a single line');
 const party = z.object({
@@ -39,13 +46,18 @@ export function headerFill(deal: Deal, { role, name }: Party): PartyFields {
   return fields;
 }
 
-export function replaceTopic(old: Deal['memory'], topic: string, text: string): Deal['memory'] {
-  const memory = [...old];
-  const index = memory.findIndex((entry) => entry.topic === topic);
-  if (index < 0) memory.push({ topic, text });
-  else memory[index] = { topic, text };
-  return memory;
-}
+export const ApplyAgentMemory = define({
+  name: 'ApplyAgentMemory',
+  description: 'Apply an agent’s changed topics to the current deal memory',
+  confirms: false,
+  input: z.object({ dealId, changes: memoryChangesInput }),
+  targets: (_state, input) => [input.dealId],
+  plan(state, { dealId, changes }, ctx) {
+    const deal = state.deals[dealId];
+    if (!deal) return fail(notFound('Deal not found', dealId));
+    return EditDeal.plan(state, { dealId, memory: applyMemoryChanges(deal.memory, changes) }, ctx);
+  },
+});
 
 function writeTopic(state: State, deal: Deal, ctx: PlanCtx, topic: string, text: string, fields?: PartyFields) {
   const memory = replaceTopic(deal.memory, topic, text);

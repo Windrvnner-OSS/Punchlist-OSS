@@ -1240,8 +1240,10 @@ describe('a kept conversation', () => {
   it('native: a result goes back as its call\'s result; a refusal of results steps down to reply text', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
-    const names = 'search, read, folder, brief, add_questions or answer';
+    expect(seen[0].tools!.map((tool) => tool.name)).toEqual(
+      ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer'],
+    );
+    const names = 'search, read, folder, brief, add_questions, memory or answer';
     expect(seen[0].system).toMatch(new RegExp(`^You are researching .*call one or more tools: ${names}\\.`, 's'));
     expect(seen[0].results).toBeUndefined();
     expect(seen[1].results).toHaveLength(1);

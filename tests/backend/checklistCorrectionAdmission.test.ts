@@ -143,7 +143,7 @@ it('keeps a healthy correction peer without crediting the held owner on an uncla
     expect(held).toMatchObject({ result: 'unsettled', why: wantedOmission });
     expect(held?.docs ?? []).toEqual([]);
     expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'ok', docs: [license.docId] });
-    const rows = await check.ai.callLog();
+    const rows = await check.ai.callLog({ step: 'checkAll' });
     expect(rows).toContainEqual(expect.objectContaining({
       item: [terms.id, permit.id],
       replies: [JSON.stringify({ items: [invalid] })],

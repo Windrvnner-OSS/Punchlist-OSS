@@ -18,7 +18,7 @@ import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
-import { NOT_STARTED_TOOL, callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
+import { NOT_STARTED_TOOL, callsProblem, recordCalls, runTurn, turnOf, type CallOutput } from './agentCalls';
 import { STOPPED_TOOL } from './agentStop';
 import { noted } from '../ports/errorNotes';
 import { answerProblem } from './quoteCheck';
@@ -26,7 +26,7 @@ import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
-import type { ChatSummary, ModelThread, Research } from '../ports';
+import type { ChatSummary, MemoryChange, ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
 import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
@@ -42,11 +42,16 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs } from './agentPrompts';
+import {
+  chatMemoryInstructions, inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs, unknownChatTool,
+} from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
 import { docsUnusable } from './recordIds';
+import { withMemoryDirectory } from './memoryDirectory';
+import { memoryToolSpec, runMemoryCommand } from './memoryTool';
+import type { BetaLocalFilesystemMemoryTool } from '@anthropic-ai/sdk/tools/memory/node';
 
 export type { AgentKit, Cited, Sent, ToolMode } from './agentKit';
 
@@ -66,12 +71,14 @@ type Answered = {
   named: string[];
   /** the questions the model took from what the person pasted (domain/pastedQuestions.ts) */
   questions?: string[];
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
 };
 /** the agent's limits, its options with their defaults */
 type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 
 /** the tools that write the run's shared state (read attachment, folder memory, pasted questions): one at a time */
-const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_questions']);
+const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_questions', memoryToolSpec.name]);
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'chat', 'all'];
 export const replyShape = (idsOnly: boolean) =>
@@ -97,7 +104,16 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
     const progress: Run = { steps: [], t0: kit.now(), stopped: false, toolStop: new AbortController() };
     if (question.runId) running.set(question.runId, progress);
     try {
-      return await new Answering(kit, question, progress, limits, folders).work();
+      const work = (memory?: BetaLocalFilesystemMemoryTool) =>
+        new Answering(kit, question, progress, limits, folders, memory).work();
+      if (!question.memory || kit.gapSearch) return await work();
+      const { result, changes, notes } = await withMemoryDirectory(question.memory, work);
+      const memory = {
+        ...(changes.length ? { memory: changes } : {}),
+        ...(notes.length ? { memoryNotes: notes } : {}),
+      };
+      if (result.ok) return ok({ ...result.value, ...memory });
+      return changes.length || notes.length ? fail({ ...result.error, agentMemory: memory }) : result;
     } finally {
       if (question.runId) running.delete(question.runId);
     }
@@ -136,17 +152,22 @@ class Answering {
   /** the tool calls the tools declined, so that a call declined twice ends the tools (decisions: the tool loop) */
   private readonly failures = new ToolFailures();
 
+  private get memoryMode() {
+    return this.memory && !Array.isArray(this.question.memory) ? 'view' : !!this.memory;
+  }
+
   constructor(
     private readonly kit: AgentKit,
     private readonly question: AgentQuestion,
     progress: Run,
     private readonly limits: Limits,
     folderMemory: FolderMemory,
+    private readonly memory?: BetaLocalFilesystemMemoryTool,
   ) {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
-    const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
+    const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook, this.memoryMode);
     const instructions = Buffer.byteLength(tools + toolLoopRules(kit.rules) + DATA_RULE);
     const asked = Buffer.byteLength(`${question.about ?? ''}${question.message}`);
     const earlier = () => question.history
@@ -288,6 +309,8 @@ class Answering {
         ? ` ${FAILED_TWICE} Answer now from what you have, with no tool, and say what was not looked at.`
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
+    const workbook = !!kit.prepareWorkbook;
+    const memory = this.memoryMode;
     return {
       full: (history, research) => this.prompt(history, listing, turnLine, docLine, research),
       compact: true,
@@ -295,11 +318,12 @@ class Answering {
       preparation,
       listing,
       turnLine,
+      resumeReminder: memory && turnNumber === 1 && !last ? ` ${chatMemoryInstructions(memory)}` : undefined,
       docLine,
-      system: `${inlineTools(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
+      system: `${inlineTools(width, adding, kit.requireSearchAnswer, workbook, memory)}\n\n`
         + toolLoopRules(kit.rules),
-      native: nativeTools(adding, kit.requireSearchAnswer),
-      specs: toolSpecs(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
+      native: nativeTools(adding, kit.requireSearchAnswer, memory),
+      specs: toolSpecs(width, adding, kit.requireSearchAnswer, workbook, memory),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
       unusable: (text, reply) => this.namesUngiven(text, reply ?? null),
@@ -320,7 +344,7 @@ class Answering {
       run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],
       run.gone, run.keptListedHandles(prepared),
     );
-    return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
+    return check(run.textForIdCheck(text, REPLY_KEYS, prepared, !!this.memory));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's earlier messages */
@@ -364,13 +388,13 @@ class Answering {
   }
 
   /** the tool used, or declined when the Q&A search alone is allowed (the declined call is counted by the loop) */
-  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<CallOutput> {
     const outsidePool = this.kit.gapSearch && (tool !== 'search' || reply.what !== 'qa');
     return outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".') : this.useTool(tool, reply);
   }
 
   /** the tool the main session asked for, used; what it found, for the next turn */
-  private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+  private async useTool(tool: string, reply: Record<string, unknown>): Promise<CallOutput> {
     if (this.stopped) return NOT_STARTED_TOOL;
     if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
@@ -387,10 +411,10 @@ class Answering {
     if (tool === 'folder') return this.readFolder(reply);
     if (tool === 'brief') return catchUp(this.run, pageNumber(reply.page));
     if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
-    const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
-      .map((name) => `"${name}"`);
-    return this.run.refuse(
-      `There is no tool:\n${asData(tool)}\nUse ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
+    if (tool === memoryToolSpec.name && this.memory) {
+      return runMemoryCommand(this.memory, reply, '', this.memoryMode === 'view');
+    }
+    return this.run.refuse(unknownChatTool(tool, !!this.question.pasted, !!this.memory));
   }
 
   private readFolder(reply: Record<string, unknown>): Promise<string> | string {

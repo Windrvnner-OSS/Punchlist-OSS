@@ -86,6 +86,7 @@ export const OTHER = doc(7, 'Wingtip credit agreement.pdf', {
   summary: 'Credit agreement for another deal.', keywords: ['lock-up'],
 });
 export type Call = {
+  conversation?: string;
   model: string;
   system?: string;
   prompt: string;
@@ -272,14 +273,16 @@ export function setup(
     const r = recordReply(c as Call, routes, calls, script);
     return typeof r === 'string' ? r : JSON.stringify(r);
   });
-  // Most tests use a service that keeps no conversations.
-  if (!talks) (svc as { converse?: unknown }).converse = undefined;
+  // Complete-only agent fixtures keep their existing agent path. Document reads use the stand-in's converse.
+  const converse = svc.converse;
+  if (!talks) Object.assign(svc, { converse: undefined });
   svc.compaction = compaction;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = docsFor(recs, {
     describes, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,
   });
   const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
+  if (!talks) Object.assign(svc, { converse });
   return {
     ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,
     usage, repo, trace, announced, recs,

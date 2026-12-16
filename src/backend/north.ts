@@ -28,7 +28,8 @@
  * hints are also honored except on permission refusals. An error not retried keeps North's message and error code.
  */
 import {
-  toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type ReportUse,
+  hasMemoryTool, hasUserMessage, toolCall, toolResultText, withJoinedShared,
+  type ConverseInput, type Conversed, type ModelService, type ReportUse,
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
@@ -107,7 +108,7 @@ async function northSpreadsheet(file: NorthFile, convert?: Converter): Promise<N
 
 /** The body of one Chat request, including the optional reply schema and strict tool definitions. */
 function chatBody(
-  input: Pick<ConverseInput, 'files' | 'conversation' | 'schema'>,
+  input: Pick<ConverseInput, 'files' | 'conversation' | 'schema' | 'tools'>,
   parts: {
     model: string; maxTokens: number; messages: unknown[]; tools?: unknown[]; thinking: NorthOptions['thinking'];
   },
@@ -118,7 +119,8 @@ function chatBody(
     // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
     ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
     ...(input.schema ? { response_format: { type: 'json_object', json_schema: input.schema } } : {}),
-    ...(parts.tools ? { tools: parts.tools, tool_choice: 'REQUIRED', strict_tools: true } : {}),
+    ...(parts.tools ? { tools: parts.tools, strict_tools: true } : {}),
+    ...(parts.tools && !hasMemoryTool(input.tools) ? { tool_choice: 'REQUIRED' } : {}),
     ...thinkingField(parts.thinking),
   };
 }
@@ -341,7 +343,8 @@ export function northService(o: NorthOptions): NorthService {
     },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
-    async converse(input, report) {
+    async converse(request, report) {
+      const input = withJoinedShared(request);
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
       catch (e) {
         const refused = input.conversation && e instanceof NorthError && e.status === 404;
@@ -351,10 +354,21 @@ export function northService(o: NorthOptions): NorthService {
     },
     async chat(input, report) {
       let sentToken = '';
-      const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
+      const messages = [
+        ...(input.system ? [{ role: 'system', content: input.system }] : []),
+        ...(input.results ?? []).map((result) => ({
+          role: 'tool', tool_call_id: result.id, content: toolResultText(result),
+        })),
+      ];
+      if (hasUserMessage(input)) messages.push({ role: 'user', content: input.prompt });
       // `tools` on the reference's Chat page: "If None, use agent tools". A call that lists tools therefore does not
       // use them, and the control file's north.hostedTools are named alongside (the reference's `north_tool` type)
-      const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
+      const tools = input.tools && [
+        ...input.tools.map((tool) => ({
+          type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+        })),
+        ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } })),
+      ];
       const model = pick(input.model);
       const maxTokens = limits(input.model).output;
       const sent = chatBody(input, { model, maxTokens, messages, tools, thinking: o.thinking });

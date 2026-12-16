@@ -41,10 +41,19 @@ interface CloudClaudeOptions {
 
 /** the Bedrock beta that Opus 4.5 needs for `output_config.effort` (AWS InvokeModel reference) */
 const EFFORT_BETA = 'effort-2025-11-24';
+const MEMORY_BETA = 'context-management-2025-06-27';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
-function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParamsNonStreaming) {
-  const { model, output_config, ...payload } = input;
+type CloudMessages = Anthropic.MessageCreateParamsNonStreaming & { anthropic_beta?: string[] };
+
+// Bedrock InvokeModel requires an opt-in for the legacy Sonnet 4.5 memory tool (#1739).
+function needsMemoryBeta(input: CloudMessages) {
+  return input.model.endsWith('anthropic.claude-sonnet-4-5-20250929-v1:0') &&
+    input.tools?.some((tool) => tool.type === 'memory_20250818');
+}
+
+function cloudMessage(o: CloudClaudeOptions, input: CloudMessages) {
+  const { model, output_config, anthropic_beta, ...payload } = input;
   // Vertex AI gets none: vercel/ai sends it there only on an opt-in (google-vertex-anthropic-provider.ts:305-308,
   // default-denied by the organization policy), and a Vertex-only setting is against the one-model-setting decision
   const supportsFormat = o.route.provider === 'bedrock' && bedrockTakesStructuredOutput(model);
@@ -55,10 +64,14 @@ function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParam
     ...(supportsFormat && format ? { format } : {}),
     ...(effort ? { effort } : {}),
   };
-  const needsEffortBeta = effort && o.route.provider === 'bedrock' && /opus-4-5/.test(model);
+  const betas = new Set(anthropic_beta);
+  if (o.route.provider === 'bedrock') {
+    if (effort && /opus-4-5/.test(model)) betas.add(EFFORT_BETA);
+    if (needsMemoryBeta(input)) betas.add(MEMORY_BETA);
+  }
   return request<Anthropic.Message>(o, model, {
     ...payload,
-    ...(needsEffortBeta ? { anthropic_beta: [EFFORT_BETA] } : {}),
+    ...(betas.size || anthropic_beta ? { anthropic_beta: [...betas] } : {}),
     ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
   });
 }

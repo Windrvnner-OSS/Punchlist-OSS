@@ -170,11 +170,13 @@ it('does not send a draft read again when its evidence disappears during the fir
     }
     return '{"status":"found","text":"Stale terms."}';
   });
+  const converse = svc.converse;
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
+  svc.converse = converse;
   try {
     const result = await ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What are the terms?' });
     expect(attempts).toBe(1);
@@ -259,12 +261,14 @@ it('does not settle a checklist item on a retry with no source left', async () =
     }
     return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where: [cite] })) });
   });
+  const converse = svc.converse;
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper, shared } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   const checklist = () => ({ broad: [{ id: 'c1', text: 'Confirm the contract.' }], product: [], sector: [] });
   const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  svc.converse = converse;
   try {
     val(await ai.firstPass('d1'));
     const [item] = val(await ai.checklist('d1'));

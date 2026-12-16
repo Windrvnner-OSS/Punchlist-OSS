@@ -210,10 +210,15 @@ refused. Read the topic again before you retry.
 - Indexing starts it by itself, and the first check follows it (see Auto-run after indexing below). A check run
   while a lookup is still running does not wait for it.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
-  for a listed party joins that line (`Sponsor / Buyer`) with its source; no written text is removed.
-- It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.
-  Each lookup's text starts with the line `<!-- Key information lookup -->`, so the reply's own headings are the only
-  headings. Identical sections are skipped.
+  for a listed party joins that line (`Sponsor / Buyer`) with its source.
+- It keeps deal information in memory topic files the model names. The model views its memory directory and creates,
+  edits, renames or deletes files with the memory tool's commands, in the same conversation as the document read.
+  A command that fails comes back to the model as an error result with the provider's exact text. A file whose name
+  cannot be one plain file name stays as it is and is named in the lookup's notes.
+- Only the topics the run changed are applied, to the deal's current memory in one write; a topic the run did not
+  change keeps a person's edit made meanwhile.
+- The reasons for citation or format refusals and the notes above are the lookup's notes, shown by
+  `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
@@ -252,7 +257,10 @@ A stopped check returns `standing` when the rows can be read. If the rows cannot
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
-were. The result gives the summary and `standing`, the rows of the chosen items. If any chosen item stays
+were. The check, the draft and chat in a deal also view and edit the deal's memory with the same commands, in their own
+conversation. If a run edits deal memory, the result lists the changed topics and `undo <undoOpId>` restores them
+together.
+The result gives the summary and `standing`, the rows of the chosen items. If any chosen item stays
 unchecked, the recheck reports “Not complete” and exits 1 in the same shape, with `standing` limited to the chosen
 items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.

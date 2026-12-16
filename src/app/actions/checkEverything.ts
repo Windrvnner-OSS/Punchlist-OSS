@@ -5,6 +5,7 @@ import { dealMissing, defineAction } from '../action';
 import { clearDeclined } from '../autoRun';
 import { errorText, fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { ChecklistRow, CheckSummary } from '../../ports';
+import { applyAgentMemory, applyFailureMemory, type AppliedAgentMemory } from '../agentMemory';
 import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
@@ -39,6 +40,7 @@ async function waitForFolders(store: Store, dealId: string): Promise<Failure | u
 }
 
 type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean; items?: string[] };
+type AppliedCheck = CheckSummary & AppliedAgentMemory;
 
 /**
  * Claim the deal’s check synchronously. The caller releases the claim when it publishes the result.
@@ -65,9 +67,20 @@ export function runCheck(
     if (failed) return fail({ ...failed, message: `Not complete: ${failed.message}` });
     // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
     const only = input.onlyLeft ? { only: 'left' as const } : {};
-    if (input.items) return check({ dealId: input.dealId, items: input.items });
-    return check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
+    return check(input.items ? { dealId: input.dealId, items: input.items }
+      : { dealId: input.dealId, deep: input.deep ?? false, ...only });
   }));
+}
+
+export async function applyCheckMemory(
+  store: Store, dealId: string, result: Result<CheckSummary>, person: string | undefined,
+): Promise<Result<AppliedCheck>> {
+  if (!result.ok) return fail(await applyFailureMemory(store, dealId, result.error, person));
+  return settled(async () => {
+    const { memory, memoryNotes, ...summary } = result.value;
+    const applied = await applyAgentMemory(store, dealId, { memory, memoryNotes }, person);
+    return applied.ok ? ok({ ...summary, ...applied.value }) : applied;
+  });
 }
 
 const checkEverythingInput = z.object({
@@ -75,7 +88,7 @@ const checkEverythingInput = z.object({
   deep: z.boolean().optional().describe('Check every finding in full, in place of a quick sample'),
   onlyLeft: z.boolean().optional().describe('Check only what the latest check left out'),
   items: z.array(z.string().min(1)).min(1).optional()
-    .describe('Check only these checklist items again, in full; nothing else on the deal changes'),
+    .describe('Recheck only these items and their findings in full. Memory edits may be saved with one Undo.'),
 });
 const ITEMS_ALONE = 'Checking chosen items again takes no deep or only-left option';
 
@@ -97,10 +110,16 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
  * When the rows cannot be read as well, the failure keeps both facts: what was left out, and the read failure as its
  * cause.
  */
-function checkResult(summary: CheckSummary, standing: Result<ChecklistRow[]>) {
-  const { unread, ...outcome } = summary;
+function checkResult(summary: AppliedCheck, standing: Result<ChecklistRow[]>) {
+  const { unread, memory: _memory, memoryTopics, memoryNotes, undoOpId, ...counts } = summary;
+  const memoryNote = { memoryTopics, memoryNotes, undoOpId };
+  const hasMemory = !!(memoryTopics?.length || memoryNotes?.length || undoOpId);
+  const outcome = { ...counts, ...(hasMemory ? memoryNote : {}) };
   const message = incompleteCheckMessage(summary);
-  if (!message) return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
+  if (!message) {
+    if (standing.ok) return ok({ ...outcome, standing: standing.value });
+    return hasMemory ? fail({ ...standing.error, memoryNote }) : standing;
+  }
   return fail({
     kind: 'failed',
     reason: 'incomplete',
@@ -123,9 +142,11 @@ export const CheckEverything = defineAction({
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
     if (input.items && (input.deep || input.onlyLeft)) return fail({ kind: 'rejected', message: ITEMS_ALONE });
+    const person = store.get().user?.name;
     const run = runCheck(store, input);
     if (!run.ok) return run;
-    const result = await run.value;
+    const checked = await run.value;
+    const result = checked.ok ? checked : await applyCheckMemory(store, input.dealId, checked, person);
     // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
     if (!result.ok && endedByStop(result)) {
       store.checkStopped(input.dealId, !!input.items);
@@ -134,7 +155,9 @@ export const CheckEverything = defineAction({
     if (input.items) store.endItemsCheck(input.dealId);
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
+    const finished = await applyCheckMemory(store, input.dealId, result, person);
+    if (!finished.ok) return finished;
     const standing = await rowsOf(store, input.dealId, input.items);
-    return checkResult(result.value, standing);
+    return checkResult(finished.value, standing);
   },
 });

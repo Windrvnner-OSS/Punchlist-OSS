@@ -54,7 +54,7 @@ function validationHint(error: Failure): string | undefined {
 }
 
 function failureBody(error: Failure, command: string, fix?: string, code?: number) {
-  const { kind, ...detail } = error;
+  const { kind, agentMemory: _agentMemory, ...detail } = error;
   const hint = code === EXIT.usage ? undefined : validationHint(error);
   return {
     code: kind,

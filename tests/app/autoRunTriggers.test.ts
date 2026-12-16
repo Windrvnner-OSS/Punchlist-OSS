@@ -126,7 +126,10 @@ describe('the first index pays once its end is saved', () => {
     const calls: string[] = [];
     const made = make({
       ai: {
-        keyInformation: async () => { calls.push('lookup'); return ok({ sent: 1, parties: [], details: '' }); },
+        keyInformation: async () => {
+          calls.push('lookup');
+          return ok({ sent: 1, parties: [], changes: [], notes: [] });
+        },
         firstPass: async () => {
           calls.push('pass');
           return ok({ written: [], gaps: [], unsettled: [], marked: [] });

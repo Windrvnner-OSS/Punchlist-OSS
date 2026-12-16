@@ -5,6 +5,7 @@
  * in use. Every method returns a Result rather than throwing.
  */
 import type { ChecklistRewording } from '../domain/checklistImport';
+import type { MemoryChange } from '../domain/dealMemory';
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { CheckSummary } from './checkSummary';
@@ -12,7 +13,7 @@ import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
-import type { Source, Folder } from '../domain/model';
+import type { Deal, Source, Folder } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { FailureLog } from './failures';
@@ -37,6 +38,8 @@ export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; ne
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
 type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
+export type { MemoryChange } from '../domain/dealMemory';
+
 /** What a first pass wrote, found open and could not settle (ids are the deal's own). */
 export type FirstPassSummary = {
   written: string[];
@@ -50,14 +53,22 @@ export type FirstPassSummary = {
 export type KeyInformationResult = {
   sent: number;
   parties: { role: string; name: string; sources: Source[]; reason?: string }[];
-  details: string;
+  changes: MemoryChange[];
+  notes: string[];
 };
 
 type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
 export type ResponsesChecked = {
   heard: string[]; marked: string[]; withheld?: Record<string, string>; notices?: string[];
 };
-export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
+export type DraftReply = {
+  status: 'found' | 'none';
+  text: string;
+  quotation?: string;
+  sources: Source[];
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
+};
 
 export interface AiService extends AiRuns {
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
@@ -106,6 +117,8 @@ export interface AiService extends AiRuns {
      * conversation (domain/pastedQuestions.ts): the app adds them to the Q&A log once the answer is good.
      */
     questions?: string[];
+    memory?: MemoryChange[];
+    memoryNotes?: string[];
   }>>;
   /**
    * Optional. The steps an answer still being worked on has taken so far (the `runId` it was asked with), for the
@@ -118,7 +131,7 @@ export interface AiService extends AiRuns {
    */
   stop?(runId: string): Promise<Result<boolean>>;
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
-  keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
+  keyInformation?(input: { dealId: string; memory: Deal['memory'] }): Promise<Result<KeyInformationResult>>;
   draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<DraftReply>>;
   reassess(input: { dealId: string; findingId: string }): Promise<Result<ReassessedFinding>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */

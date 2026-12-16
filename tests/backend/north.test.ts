@@ -6,6 +6,8 @@ import { processDeadlines } from '../setup/processDeadlines';
 // published API reference. Real North is never reached from here.
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { withMemoryDirectory } from '../../src/backend/memoryDirectory';
+import { runMemoryConversation } from '../../src/backend/memoryLoop';
 import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -506,6 +508,38 @@ it('reports North usage including a cut-off', async () => {
   expect(seen).toHaveLength(1);
   await expect(svc.converse!(input, (use) => seen.push(use))).rejects.toMatchObject({ code: 'cutoff' });
   expect(seen).toEqual([{ input: 12, output: 2 }, { input: 12, output: 2 }]);
+});
+
+it('lets North answer without a memory call and sends errors in the tool message', async () => {
+  const chatBodies: (ChatBody & { tool_choice?: string })[] = [];
+  const calls = [{
+    tool_call_id: 'call_memory',
+    function: { name: 'memory', arguments: '{"command":"view","path":"/memories/missing"}' },
+  }];
+  const service = northService({
+    address: 'https://north.example.test', token: tokenHolder({ token: 'test' }), models: TIERS,
+    fetch: async (_url, init) => {
+      chatBodies.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        conversation_id: 'conv',
+        messages: [chatBodies.length === 1 ? { tool_calls: calls } : { content: 'Final answer.' }],
+      });
+    },
+  });
+  const { result } = await withMemoryDirectory([], (tool) => runMemoryConversation({
+    service, model: 'standard', prompt: 'Look in memory.', tool,
+  }));
+  expect(result.text).toBe('Final answer.');
+  expect(chatBodies[0]).not.toHaveProperty('tool_choice');
+  expect(chatBodies[0].tools).toEqual([{
+    type: 'function',
+    function: {
+      name: 'memory', description: expect.any(String), parameters: expect.objectContaining({ type: 'object' }),
+    },
+  }]);
+  expect(chatBodies[1].messages).toEqual([{
+    role: 'tool', tool_call_id: 'call_memory', content: expect.stringMatching(/^Error:.*missing/),
+  }]);
 });
 
 describe('North structured replies', () => {

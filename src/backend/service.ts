@@ -120,7 +120,7 @@ export interface ModelService {
 type CompleteInput = Parameters<ModelService['complete']>[0];
 
 /** Give services without prefix caching the same text in a single prompt. */
-export function withJoinedShared(input: CompleteInput, recordPromptChars?: (chars: number) => void): CompleteInput {
+export function withJoinedShared<T extends CompleteInput>(input: T, recordPromptChars?: (chars: number) => void) {
   if (input.shared === undefined) return input;
   const { shared, ...rest } = input;
   const prompt = shared ? `${shared}\n\n${rest.prompt}` : rest.prompt;
@@ -129,8 +129,8 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
 }
 
 /**
- * One turn of a kept conversation. With `tools`, the model may call them (native tool calling, `tools` on North's Chat
- * page) and must call one; `results` answer the calls of the turn before, by id, ahead of `prompt`. A service or model
+ * One turn of a kept conversation. With `tools`, the model may call them. Tool choice is set by the adapter.
+ * `results` answer the calls of the turn before, by id, ahead of `prompt`. A service or model
  * that cannot call tools throws, without `code: 'unreachable'` or `'gone'`, and the chat goes back to asking for tools
  * in the text.
  */
@@ -140,6 +140,8 @@ export interface ConverseInput {
   system?: string;
   prompt: string;
   files?: string[];
+  shared?: string;
+  cacheDocuments?: boolean;
   conversation?: string;
   tools?: ToolSpec[];
   results?: ToolResult[];
@@ -150,10 +152,21 @@ export interface ConverseInput {
 }
 /** a chat's finished messages: the person's (`me`) and the model's (`ai`) */
 export type Earlier = { role: 'me' | 'ai'; text: string; id?: string }[];
-/** a tool call's result; `failed`: the tool threw, told only to a service with a field for it (Claude's `is_error`) */
-export interface ToolResult { id: string; text: string; failed?: boolean }
+export interface ToolResult {
+  id: string;
+  text: string;
+  /** the tool threw, told only to a service with a field for it (Claude's `is_error`) */
+  failed?: boolean;
+  /** the memory command returned an error */
+  isError?: boolean;
+}
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
-export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  native?: { type: 'memory_20250818' };
+}
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
 /** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
 export interface ToolCall {
@@ -163,6 +176,21 @@ export interface ToolCall {
 }
 /** what answers a tool call that was given no result, as both tool APIs need every call answered */
 export const NO_RESULT = 'No result.';
+
+/** Function-tool protocols that accept only text need the error marker in the result itself. */
+export function toolResultText(result: ToolResult): string {
+  return result.isError && !result.text.startsWith('Error:') ? `Error: ${result.text}` : result.text;
+}
+
+/** The memory tool can be followed by an ordinary answer. */
+export function hasMemoryTool(tools: ToolSpec[] | undefined): boolean {
+  return tools?.some((tool) => tool.name === 'memory') ?? false;
+}
+
+export function hasUserMessage(input: ConverseInput): boolean {
+  return !!input.prompt || !!input.files?.length || !input.results?.length;
+}
+
 export interface Conversed {
   text: string; conversation: string; tokens?: number; calls?: ToolCall[];
   /** the service summarized the conversation's earlier content during this turn: documents sent before are gone */
@@ -254,6 +282,8 @@ export class StandInService implements ModelService {
     // Keep the identity on this call while the host waits for its credential between converse and complete.
     const asked = {
       model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
+      ...(input.shared ? { shared: input.shared } : {}),
+      ...(input.cacheDocuments ? { cacheDocuments: true } : {}),
       ...(input.earlier ? { earlier: input.earlier } : {}),
       ...(input.compactAt ? { compactAt: input.compactAt } : {}),
     };

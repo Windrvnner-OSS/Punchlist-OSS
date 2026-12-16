@@ -1,3 +1,4 @@
+import type { DocumentMemoryRun } from './documentMemoryRun';
 import { isDocumentAccessFailure } from './documentAccess';
 import type { ActualReads, ChecklistAttemptPolicy, ChosenRecords } from './checklistReadPolicy';
 // Group checklist evidence into model calls and combine the replies from those calls.
@@ -67,6 +68,7 @@ export type CheckHow = {
   share: ChangeShare;
   shared?: string;
   cacheDocuments?: boolean;
+  memory?: DocumentMemoryRun;
   /** party scoping (partyScope.ts): the rule the check is told, and the deal's parties file the code decides by */
   scope?: { rule: string; parties: string };
   quick: boolean;

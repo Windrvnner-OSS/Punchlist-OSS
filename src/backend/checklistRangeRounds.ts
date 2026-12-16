@@ -64,6 +64,7 @@ export async function checklistRangeRounds(first: ListedDispatch, input: Checkli
         kind: quick ? 'glance' : 'check', split: true, model, system, files, preparation,
         prompt: rangeDispatchPrompt(body, got, contract, prior),
         unusable: contract.ranges ? (text: string) => unusable(withoutRangeRequests(text, contract.keys)) : unusable,
+        memory: how.memory,
         captureChecklistDispatch: () => { snapshot = checklistDispatchSnapshot(items, got, carried, preparation); },
         ...(shared ? { shared } : {}),
         ...(cacheDocuments ? { cacheDocuments } : {}),

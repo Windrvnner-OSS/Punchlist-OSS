@@ -176,6 +176,11 @@ function completedOperation(plan: Plan, op: Operation, at: string): Operation {
 }
 
 export function settledTarget(plan: Plan, revs: Record<string, number>, op: Operation, at: string): Operation {
+  const results = resultsOf(plan, revs);
+  const undoResults = plan.undoRecords
+    ? Object.fromEntries(Object.entries(results).filter(([key]) =>
+      plan.undoRecords?.includes(key.slice(key.indexOf('/') + 1))))
+    : results;
   return {
     ...completedOperation(plan, op, at),
     resultRevs: Object.fromEntries(plan.upserts.map((write) => [write.record.id, revs[write.record.id]])),
@@ -183,9 +188,9 @@ export function settledTarget(plan: Plan, revs: Record<string, number>, op: Oper
       const { updatedAt } = record as { updatedAt?: unknown };
       return typeof updatedAt === 'string' ? [[record.id, updatedAt]] : [];
     })),
-    results: plan.undoesSafely ? {} : resultsOf(plan, revs),
+    results: plan.undoesSafely ? {} : undoResults,
     // listed for every plan: the receipt reports it even where Undo records no results to check
-    affected: affectedOf(resultsOf(plan, revs)),
+    affected: affectedOf(results),
   };
 }
 

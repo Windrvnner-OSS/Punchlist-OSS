@@ -1,11 +1,12 @@
 import {
-  appendMemoryLine, DETAILS_TOPIC, memoryLines, memoryText, parseParty, PARTIES_TOPIC, partyFormatProblem, partyRoles,
+  appendMemoryLine, memoryLines, memoryText, parseParty, PARTIES_TOPIC, partyFormatProblem, partyRoles,
   withPartyRole,
 } from '../../domain/dealMemory';
 import type { Deal, Source } from '../../domain/model';
 import { namesMatch } from '../../domain/names';
 import type { KeyInformationResult } from '../../ports';
-import { headerFill, partyLine, replaceTopic } from './dealMemory';
+import { LOOKUP_NOTES } from '../keyInformationStatus';
+import { applyMemoryChanges, headerFill, partyLine, replaceTopic } from './dealMemory';
 
 type Proposal = KeyInformationResult['parties'][number];
 
@@ -72,26 +73,10 @@ function addParties(deal: Deal, parties: Proposal[]) {
   return { next, skipped };
 }
 
-/**
- * Marks each lookup's text in the details topic without competing with the reply's own Markdown headings: the reply is
- * kept as it came, and a visible heading here would stand directly above its first one.
- */
-const DETAILS_HEADING = '<!-- Key information lookup -->\n\n';
-const SECTION_BREAK = `\n\n${DETAILS_HEADING}`;
-
-function appendDetails(deal: Deal, details: string, skipped: string[]): Deal['memory'] {
-  const body = [details.trim() ? details : '', skipped.join('\n')].filter(Boolean).join('\n\n');
-  if (!body) return deal.memory;
-  const original = memoryText(deal, DETAILS_TOPIC);
-  const bounded = `\n\n${original}${SECTION_BREAK}`;
-  if (bounded.includes(SECTION_BREAK + body + SECTION_BREAK)) return deal.memory;
-  const text = original ? original + SECTION_BREAK + body : DETAILS_HEADING + body;
-  return replaceTopic(deal.memory, DETAILS_TOPIC, text);
-}
-
-/** Append the lookup to current memory without taking over a person's notes or filled fields. */
 export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const { next, skipped } = addParties(deal, reply.parties);
-  const memory = appendDetails(next, reply.details, skipped);
-  return { memory, counterparty: next.counterparty, target: next.target };
+  const memory = applyMemoryChanges(next.memory, reply.changes);
+  const notes = [...skipped, ...reply.notes];
+  const error = notes.length ? LOOKUP_NOTES + notes.join('; ') : '';
+  return { memory, counterparty: next.counterparty, target: next.target, error };
 }

@@ -7,7 +7,7 @@
  * refuses tools is stepped down from by the app (src/backend/ai.ts), which calls them in the reply text instead.
  */
 import { SERVICE } from '../control';
-import { NO_RESULT } from './service';
+import { hasUserMessage, NO_RESULT, toolResultText } from './service';
 import type { ConverseInput, Conversed, ReportUse, TokenUse, ToolCall, ToolSpec } from './service';
 
 type Item = Record<string, unknown>;
@@ -25,7 +25,8 @@ const assistantSaid = (text: string): Item => ({ role: 'assistant', content: [{ 
 /** a call the model made, resent as it wrote it, followed by the answer to it */
 function answeredCall(call: ToolCall, results: ConverseInput['results']): Item[] {
   const written = call.raw ?? call.unreadable ?? JSON.stringify(call.args);
-  const output = results?.find((r) => r.id === call.id)?.text ?? NO_RESULT;
+  const result = results?.find((r) => r.id === call.id);
+  const output = result ? toolResultText(result) : NO_RESULT;
   return [
     { type: 'function_call', call_id: call.id, name: call.name, arguments: written },
     { type: 'function_call_output', call_id: call.id, output },
@@ -47,9 +48,8 @@ export function planConversations(deps: {
     const answered = [
       ...(kept?.reasoning ?? []), ...(kept?.calls ?? []).flatMap((call) => answeredCall(call, input.results)),
     ];
-    const said: Item[] = [
-      ...(kept?.items ?? []), ...answered, { role: 'user', content: deps.parts(input.files, input.prompt) },
-    ];
+    const said: Item[] = [...(kept?.items ?? []), ...answered];
+    if (hasUserMessage(input)) said.push({ role: 'user', content: deps.parts(input.files, input.prompt) });
     // the app sends its instructions on the first turn only, so they are kept and resent with every turn
     const instructions = input.system ?? kept?.instructions;
     const tools = input.tools?.length

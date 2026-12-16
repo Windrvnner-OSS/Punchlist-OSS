@@ -80,7 +80,7 @@ describe('a follow-up through a restart and a deal that goes away', () => {
     const d = await owingDeal({
       lookup: async () => (failing
         ? fail({ kind: 'failed', message: 'nope' })
-        : ok({ sent: 1, parties: [], details: '' })),
+        : ok({ sent: 1, parties: [], changes: [], notes: [] })),
     });
     await autoRunTick(d.store, d.dealId);
     expect(d.calls.filter((call) => call === 'pass')).toEqual([]);

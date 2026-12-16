@@ -4,6 +4,8 @@ import { processDeadlines } from '../setup/processDeadlines';
 // documents inline, and each way a call can end (#1739). No network and no account.
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { withMemoryDirectory } from '../../src/backend/memoryDirectory';
+import { runMemoryConversation } from '../../src/backend/memoryLoop';
 import { planConversations } from '../../src/backend/chatgptTalk';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -362,5 +364,38 @@ it('keeps the original diagnostic of a streamed length refusal', async () => {
   const { s } = service([{ failed: 'prompt is too long for this model', code: 'context_length_exceeded' }]);
   await expect(s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({
     code: 'toolong', cause: 'prompt is too long for this model',
+  });
+});
+
+it('allows parallel memory functions and sends the failed function output without a blank user message', async () => {
+  const argumentsText = JSON.stringify({ command: 'view', path: '/memories/missing' });
+  const { server, s } = service([
+    { calls: [{ id: 'call_memory', name: 'memory', arguments: argumentsText }] },
+    { text: 'Final answer.' },
+  ]);
+  const { result } = await withMemoryDirectory([], (tool) => runMemoryConversation({
+    service: s, model: 'standard', prompt: 'Look in memory.', tool,
+  }));
+  expect(result.text).toBe('Final answer.');
+  const [first, second] = posts(server).map(({ body }) => body);
+  expect(first.parallel_tool_calls).not.toBe(false);
+  expect(first).toMatchObject({
+    tool_choice: 'auto', tools: [{ type: 'function', name: 'memory', strict: false }],
+  });
+  expect(second.input.at(-1)).toEqual({
+    type: 'function_call_output', call_id: 'call_memory', output: expect.stringMatching(/^Error:.*missing/),
+  });
+});
+
+it('tells the model when memory arguments were unreadable JSON', async () => {
+  const { server, s } = service([
+    { calls: [{ id: 'call_memory', name: 'memory', arguments: '{"command":' }] },
+    { text: 'Final answer.' },
+  ]);
+  await withMemoryDirectory([], (tool) => runMemoryConversation({
+    service: s, model: 'standard', prompt: 'Look in memory.', tool,
+  }));
+  expect(posts(server)[1].body.input.at(-1)).toMatchObject({
+    type: 'function_call_output', call_id: 'call_memory', output: expect.stringMatching(/^Error:.*JSON object/),
   });
 });

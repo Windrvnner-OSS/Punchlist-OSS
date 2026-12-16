@@ -4,7 +4,7 @@ import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ChatSummary, ModelThread, ResearchStep } from '../ports';
-import type { Source } from '../domain/model';
+import type { Deal, Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
 import type { ListedRef } from './recordIds';
@@ -16,6 +16,7 @@ import type { CitationCheck } from './quoteCheck';
 import type { meaningRecords } from './meaningRecords';
 import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
+import type { MemorySource } from './memoryDirectory';
 import type { WorkbookPage } from './modelWorkbook';
 import type { PageRange } from './pdfSections';
 import type { SheetPreviewOptions } from '../ports/sheetRead';
@@ -108,6 +109,7 @@ export type QuestionRecord = QaRecord;
 /** what the agent needs of the AI runners (ai.ts), which make it */
 export interface AgentKit {
   models(): Promise<{ fast: string }>;
+  memoryTopics?(dealId: string): Promise<Deal['memory']>;
   inputLimit?(model: string): number;
   summaryTier?(): Promise<{ model: string; limit: number }>;
   inlineTextBytes?(files: readonly string[]): number;
@@ -266,6 +268,8 @@ export interface AgentQuestion {
    * offered then, and takes a text only if it is exactly in one of these (domain/pastedQuestions.ts).
    */
   pasted?: string[];
+  /** The topics available to this run, grouped by deal for all-deals chat. */
+  memory?: MemorySource;
 }
 /** an answer being worked on: its steps so far, when it started, and whether the person has stopped it */
 export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean; toolStop: AbortController };

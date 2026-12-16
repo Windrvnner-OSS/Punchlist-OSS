@@ -13,7 +13,9 @@ import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type ToolResult } from './service';
+import {
+  NO_RESULT, withJoinedShared, type ConverseInput, type ModelService, type ReportUse, type ToolResult, type ToolSpec,
+} from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
@@ -495,21 +497,18 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
     // prompt caching on: the part sent before is read from the cache at about a tenth of the price. After a
     // restart the conversation is gone, and the app carries on in a new one told the earlier chat.
-    async converse(input, report) {
+    async converse(request, report) {
+      const input = o.transport ? { ...withJoinedShared(request), cacheDocuments: false } : request;
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
       const fresh = () => ({ system: input.system, messages: input.earlier ? seededMessages(input.earlier) : [] });
       const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
-      // every tool the model called on the turn before is answered first, as the API requires: with its result, or a
-      // plain note when it has none
-      const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = toolResultBlocks(pending, input.results);
-      const messages = withPrompt(c.messages, [...answered, ...docs, { type: 'text', text: input.prompt }]);
+      const messages = conversationMessages(c.messages, docs, input);
       // every request carries the edit: the API refuses one that holds a compaction block without it
       const compaction = input.compactAt && await compacts(model) ? compactionFields(input.compactAt) : undefined;
-      const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
+      const tools = input.tools?.map(claudeTool);
       let r: Anthropic.Message;
       try {
         r = await send({
@@ -522,15 +521,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       checkStop(r, text, sizes.forModel(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
-      const toolUses = calls.map((x): Anthropic.ToolUseBlockParam => (
-        { type: 'tool_use', id: x.id, name: x.name, input: x.args }));
       const compactionKept = compactionBlocks(r.content);
-      const kept: Anthropic.ContentBlockParam[] = [
-        ...compactionKept, ...(text ? [{ type: 'text' as const, text }] : []), ...toolUses,
-      ];
-      const reply: Anthropic.MessageParam = { role: 'assistant', content: kept.length ? kept : '(no reply)' };
-      // Anthropic: the messages before the last compaction block are dropped, the block stands for them
-      // kept only once the turn is whole; an empty turn is refused by the API
+      const reply = conversationReply(r.content);
+      // the compaction block stands for earlier messages; keep the assistant turn only once the turn is whole
       c.messages = compactionKept.length ? [reply] : [...messages, reply];
       talks.set(id, c);
       return {
@@ -575,11 +568,35 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
 }
 
+function claudeTool(tool: ToolSpec): Anthropic.ToolUnion {
+  return tool.native ? { name: 'memory' as const, ...tool.native } : {
+    name: tool.name, description: tool.description, input_schema: tool.parameters as Anthropic.Tool.InputSchema,
+  };
+}
+
+function conversationMessages(
+  messages: Anthropic.MessageParam[], docs: Anthropic.ContentBlockParam[], input: ConverseInput,
+) {
+  const before = messages.at(-1)?.content;
+  const pending = Array.isArray(before) ? before.flatMap((block) => block.type === 'tool_use' ? [block.id] : []) : [];
+  const answered = toolResultBlocks(pending, input.results);
+  const content = [...answered, ...sharedBlock(input.shared), ...cacheLastDocument(docs, input.cacheDocuments)];
+  if (input.prompt || !answered.length) content.push({ type: 'text', text: input.prompt });
+  return withPrompt(messages, content);
+}
+
+// Messages requires the assistant blocks, including signed thinking, unchanged on the next tool turn.
+function conversationReply(content: Anthropic.ContentBlock[]): Anthropic.MessageParam {
+  const kept = content.filter((block: { type: string; content?: unknown }) =>
+    block.type !== 'compaction' || block.content != null);
+  return { role: 'assistant', content: kept.length ? kept : '(no reply)' };
+}
+
 /** the tool_result blocks answering the calls of the turn before: a tool that threw is marked `is_error` */
 function toolResultBlocks(ids: string[], results: ToolResult[] | undefined): Anthropic.ToolResultBlockParam[] {
   return ids.map((id) => {
     const result = results?.find((x) => x.id === id);
-    const flag = result?.failed ? { is_error: true } : {};
+    const flag = result?.failed || result?.isError ? { is_error: true } : {};
     return { type: 'tool_result', tool_use_id: id, content: result?.text || NO_RESULT, ...flag };
   });
 }

@@ -45,7 +45,6 @@ test('the proof read cites the purchase agreement rather than a different listed
       name: 'Proseware Holdings',
       sources: [{ doc: agreement, page: 1, quote: 'The target is Proseware Holdings.' }],
     }],
-    details: '',
   });
 });
 

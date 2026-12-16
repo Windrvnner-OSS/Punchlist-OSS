@@ -33,7 +33,7 @@ it('runs the key-information lookup a waiting request dispatched under the host\
   const seen: unknown[] = [];
   const keyInformation = async () => {
     seen.push(currentStopSignal());
-    return ok({ sent: 1, parties: [], details: '' });
+    return ok({ sent: 1, parties: [], changes: [], notes: [] });
   };
   const docs = { list: async () => ok([{ name: 'Agreement.pdf', docId: 'doc_agreement', folder: '' }]) };
   const made = make({ ai: { keyInformation }, docs, stopping: host.signal });

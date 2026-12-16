@@ -3,10 +3,11 @@ import { withStopSignal } from '../backend/signInToken';
 import { endedByStop, stoppedFailure } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import {
-  errorText, fail, failedWith, ok, resultError, type Failure, type Result,
+  errorText, fail, failedWith, ok, resultError, type AgentMemoryChanges, type Failure, type Result,
 } from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
+import { applyAgentMemory, applyFailureMemory } from './agentMemory';
 import { followResearch, setResearchSteps } from './chatResearch';
 import {
   messageTarget, selectIn, targetIn, targetKey, type MessageTarget, type ReplySelection,
@@ -80,15 +81,36 @@ async function settleTurn(
   const reply = completed?.reply ?? { ...pending, model: tier, state: 'failed' as const };
   const saved = await saveReply(store, key, pending, reply, { ...origin, followUp: completed?.followUp });
   const failure = outcome.ok ? completed?.failure : outcome.error;
-  if (!saved.ok) return failure ? combineReplyFailures(failure, saved.error) : saved;
+  const dealId = dealIdOf(scope);
+  if (!saved.ok) return replySaveFailure(store, dealId, origin, saved.error, failure, completed?.result);
+  if (dealId && failure?.agentMemory) {
+    if (!endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
+    return fail(await applyFailureMemory(store, dealId, failure, origin.person, 'The chat did not finish.'));
+  }
   // #2009: the result carries the stop marker, but the exception rebuilt for the note does not.
   if (failure && !endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
   if (!outcome.ok) return outcome;
   if (stop) return stoppedFailure(stop.reason);
-  if (completed?.unversioned && saved.value && samePerson(store.get().user?.name, origin.person)) {
-    await followUnversionedReply(store, scope, saved.value.target, completed.unversioned);
+  if (!completed?.result || !saved.value || !samePerson(store.get().user?.name, origin.person)) return saved;
+  const memory = dealId ? await applyAgentMemory(store, dealId, completed.result, origin.person) : ok({});
+  if (!memory.ok) noted(resultError(memory.error), 'saving conversation memory changes');
+  if (completed.unversioned) {
+    await followUnversionedReply(store, scope, saved.value.target, completed.result);
   }
-  return saved;
+  return memory.ok ? ok({ ...saved.value, ...memory.value }) : memory;
+}
+
+async function replySaveFailure(
+  store: Store, dealId: string | undefined, origin: Origin, save: Failure, answer: Failure | undefined,
+  memory: AgentMemoryChanges | undefined,
+) {
+  const failure = answer ? combineReplyFailures(answer, save) : save;
+  const agentMemory = answer?.agentMemory ?? memory;
+  if (!dealId || !agentMemory) return fail(failure);
+  noted(resultError(failure), 'saving the conversation reply');
+  return fail(await applyFailureMemory(
+    store, dealId, { ...failure, agentMemory }, origin.person, 'The chat reply could not be saved.',
+  ));
 }
 
 // Decision: No error is thrown away. Keep the save refusal's kind and render both causes once.
@@ -96,7 +118,7 @@ function combineReplyFailures(answer: Failure, save: Failure) {
   const combined = combineErrors('Answering and saving the conversation reply', resultError(answer), resultError(save));
   const failure = { ...save, message: errorText(combined) };
   if ('cause' in failure) delete failure.cause;
-  return fail(failure);
+  return failure;
 }
 
 async function requestReply(
@@ -141,7 +163,7 @@ async function requestReply(
   const followUp = r.ok && durableEffects ? replyFollowUp(originalState, scope, messages, reply, r.value.questions)
     : undefined;
   return {
-    reply, followUp, unversioned: r.ok && !durableEffects ? r.value : undefined,
+    reply, followUp, result: r.ok ? r.value : undefined, unversioned: !durableEffects,
     failure: r.ok ? undefined : r.error,
   };
 }

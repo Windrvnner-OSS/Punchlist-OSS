@@ -23,7 +23,9 @@ export async function verifyBedrockSignature(request: Request, secret: string) {
   expect(request.headers.get('host')).toBe('bedrock-runtime.us-west-2.amazonaws.com');
   expect(url.search).toBe('');
   const hash = sha256(await request.clone().text());
-  const canonical = [request.method, url.pathname, '', canonicalHeaders.join(''), signed, hash].join('\n');
+  // SigV4 encodes each URI segment, including percent escapes already present in a Bedrock model ID.
+  const canonicalPath = url.pathname.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+  const canonical = [request.method, canonicalPath, '', canonicalHeaders.join(''), signed, hash].join('\n');
   const stringToSign = ['AWS4-HMAC-SHA256', date, scope, sha256(canonical)].join('\n');
   const regionKey = hmac(hmac('AWS4' + secret, day), 'us-west-2');
   const signingKey = hmac(hmac(regionKey, 'bedrock'), 'aws4_request');

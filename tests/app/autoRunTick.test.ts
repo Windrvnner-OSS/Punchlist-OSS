@@ -43,7 +43,7 @@ describe('paying the follow-up', () => {
   });
 
   it('does not check after a lookup that read no documents from a full room, and keeps the error', async () => {
-    const d = await owingDeal({ lookup: async () => ok({ sent: 0, parties: [], details: '' }) });
+    const d = await owingDeal({ lookup: async () => ok({ sent: 0, parties: [], changes: [], notes: [] }) });
     for (let i = 0; i < 3; i++) await autoRunTick(d.store, d.dealId);
     expect(d.calls.filter((call) => call === 'pass')).toEqual([]);
     expect(d.calls).toEqual(['lookup']);

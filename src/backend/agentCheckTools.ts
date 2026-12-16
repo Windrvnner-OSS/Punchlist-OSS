@@ -15,6 +15,7 @@ import { familyNoteFor, openFolder, type DocLine, type FolderView } from './agen
 import { findPage } from './agentBatches';
 import { noun, notes, quoted, sourceShape, text } from './agentPrompts';
 import { oneLine } from '../domain/whitespace';
+import { INLINE_MEMORY_TOOL, MEMORY_INSTRUCTIONS, memoryToolSpec } from './memoryTool';
 
 const ROLE = 'You are checking a batch of due-diligence checklist items against a deal\'s data room. '
   + 'You work in turns. Use the latest version of a document unless asked for an older one.';
@@ -44,7 +45,7 @@ export const CHECK_SHAPE = '{"tool": …}, a list [{"tool": …}, …] or '
   + '"where": […]}]}';
 
 /** the tools as JSON blocks in the reply: the system prompt of every turn */
-export const inlineCheckTools = (width: number, workbooks = true) => [
+export const inlineCheckTools = (width: number, workbooks = true, memory = true) => [
   `${ROLE} Each turn, reply with JSON and nothing else: one of these objects, or a list of the tool calls below, `
     + 'which all run together. Send the answer on its own.',
   '{"tool": "open_folder", "folder": "Finance/Facilities", "page": 1, "notes": "what you have learned so far"}',
@@ -53,6 +54,7 @@ export const inlineCheckTools = (width: number, workbooks = true) => [
   `  ${FIND_HELP}`,
   '{"tool": "read", "docs": ["a path", "or an id"], "notes": "…"}',
   `  ${READ_HELP(width, workbooks)}`,
+  ...(memory ? [INLINE_MEMORY_TOOL, MEMORY_INSTRUCTIONS] : []),
   '{"items": [{"id": "the item\'s id", "result": "ok" | "finding" | "gap", "where": [{"doc": "its id", "page": 12, '
     + '"quote": "a few words from that page"}], "need": "what is missing"}]}',
   `  ${ANSWER_HELP} ${CITE_RULE}`,
@@ -61,12 +63,15 @@ export const inlineCheckTools = (width: number, workbooks = true) => [
 ].join('\n');
 
 /** the same tools, called natively */
-export const CHECK_NATIVE = [
-  `${ROLE} Each turn, call one or more tools: open_folder, find, read or answer. Calls in one turn run together. `
-    + 'Call answer on its own, once you have what you need.',
+export const nativeCheckTools = (memory: boolean) => [
+  `${ROLE} Each turn, call one or more tools: open_folder, find, read${memory ? ', memory' : ''} or answer. `
+    + 'Calls in one turn run together. Call answer on its own, once you have what you need.',
+  ...(memory ? [MEMORY_INSTRUCTIONS] : []),
   CITE_RULE,
   '"notes" carry what you have learned from one turn to the next. Give notes once a turn, on any call.',
 ].join('\n');
+
+export const CHECK_NATIVE = nativeCheckTools(false);
 
 const page = { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' };
 const place = sourceShape('The document\'s id.');
@@ -82,7 +87,7 @@ const answered = {
 };
 
 /** the tools as the service's own function tools */
-export const checkToolSpecs = (width: number, workbooks = true): ToolSpec[] => [
+export const checkToolSpecs = (width: number, workbooks = true, memory = true): ToolSpec[] => [
   {
     name: 'open_folder',
     description: FOLDER_HELP,
@@ -96,6 +101,7 @@ export const checkToolSpecs = (width: number, workbooks = true): ToolSpec[] => [
     },
   },
   readToolSpec(READ_HELP(width, workbooks), 'Paths or ids.', notes, workbooks),
+  ...(memory ? [memoryToolSpec] : []),
   {
     name: 'answer',
     description: ANSWER_HELP,

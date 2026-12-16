@@ -32,7 +32,10 @@ describe('status.autoRun', () => {
   it('says what a running lookup and a running check are', async () => {
     const seen: unknown[] = [];
     const d = await owingDeal({
-      lookup: async () => { seen.push(await statusOf(d)); return ok({ sent: 1, parties: [], details: '' }); },
+      lookup: async () => {
+        seen.push(await statusOf(d));
+        return ok({ sent: 1, parties: [], changes: [], notes: [] });
+      },
       pass: async () => {
         seen.push(await statusOf(d));
         return ok({ written: [], gaps: [], unsettled: [], marked: [] });
@@ -64,7 +67,7 @@ describe('status.autoRun', () => {
   });
 
   it('says a lookup that read no documents from a room that has them did not settle', async () => {
-    const d = await owingDeal({ lookup: async () => ok({ sent: 0, parties: [], details: '' }) });
+    const d = await owingDeal({ lookup: async () => ok({ sent: 0, parties: [], changes: [], notes: [] }) });
     await autoRunTick(d.store, d.dealId);
     expect(await statusOf(d)).toMatchObject({ state: 'failed', error: expect.stringContaining('read no documents') });
   });

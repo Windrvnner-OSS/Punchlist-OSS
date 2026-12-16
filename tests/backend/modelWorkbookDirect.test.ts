@@ -35,7 +35,8 @@ function workbookDraft(sheets: Sheet[], options: DraftOptions = {}) {
   const agent = agentReads(records);
   const svc = new StandInService((call) => {
     if (isAgentAsk(call)) return JSON.stringify(agent(call));
-    if (!call.prompt.includes(prompt)) return '{}';
+    const continuing = call.conversation && calls.some(({ conversation }) => conversation === call.conversation);
+    if (!call.prompt.includes(prompt) && !continuing) return '{}';
     calls.push(call);
     return JSON.stringify({
       ...(answer ? answer(calls.length, call) : { status: 'none' }),
@@ -69,30 +70,37 @@ function request(sheet: string, first: number, last: number, left = 1, right = 3
   return { docs: [record.docId], sheet, rows: { first, last }, columns: { first: left, last: right } };
 }
 
-it('finds the target in row 2,001 through key-information lookup', async () => {
+it('keeps memory edits from a range request and finds the target in row 2,001', async () => {
   const target = 'Cedar Holdings';
   const sheet = 'Deal terms';
   const grid = Array.from({ length: 2001 }, (_, index) => [index === 2000 ? target : 'Financing schedule']);
   const { ai, repo } = workbookDraft([{ name: sheet, grid }], {
     prompt: "Identify the deal's key information",
     answer: (round, call) => {
+      if (round === 1 && call.prompt.includes('You may reply with just "ranges"')) {
+        return { tool: 'memory', command: 'create', path: '/memories/Financing', file_text: 'Financing schedule.' };
+      }
+      if (round === 2) return { ranges: [request(sheet, 2001, 2001, 1, 1)] };
       if (call.files.some(({ text }) => text.includes(target))) {
+        return { tool: 'memory', command: 'view', path: '/memories/Financing' };
+      }
+      if (call.prompt.includes('Financing schedule.')) {
         return {
           parties: [{ role: 'Target', name: target, sources: [{ doc: record.docId, sheet, cell: 'A2001',
             quote: target }] }],
-          details: '',
         };
       }
-      if (round === 1 && call.prompt.includes('You may reply with just "ranges"')) {
-        return { ranges: [request(sheet, 2001, 2001, 1, 1)] };
-      }
-      return { parties: [], details: '' };
+      return { parties: [] };
     },
   });
   await deal(repo);
-  expect(val(await ai.keyInformation!('d1')).parties).toMatchObject([
+
+  const result = val(await ai.keyInformation!({ dealId: 'd1', memory: [] }));
+
+  expect(result.parties).toMatchObject([
     { role: 'Target', name: target, sources: [{ docId: record.docId, loc: 'Deal terms!A2001' }] },
   ]);
+  expect(result.changes).toEqual([{ topic: 'Financing', text: 'Financing schedule.' }]);
 });
 
 it('opens at the first page even when the question matches a late row at deal scale', async () => {

@@ -1,10 +1,30 @@
 import type { Deal } from './model';
 
+export type MemoryChange = { topic: string; text: string | null };
+
 export const PARTIES_TOPIC = 'parties';
-export const DETAILS_TOPIC = 'details';
 
 export function memoryText(deal: Pick<Deal, 'memory'>, topic: string): string {
   return deal.memory.find((entry) => entry.topic === topic)?.text ?? '';
+}
+
+export function replaceTopic(old: Deal['memory'], topic: string, text: string): Deal['memory'] {
+  const memory = [...old];
+  const index = memory.findIndex((entry) => entry.topic === topic);
+  if (index < 0) memory.push({ topic, text });
+  else memory[index] = { topic, text };
+  return memory;
+}
+
+/** Apply an agent's changed files to the topics present at write time (#1739). */
+export function applyMemoryChanges(before: Deal['memory'], changes: MemoryChange[]): Deal['memory'] {
+  let memory = before;
+  for (const { topic, text } of changes) {
+    memory = text === null
+      ? memory.filter((entry) => entry.topic !== topic)
+      : replaceTopic(memory, topic, text);
+  }
+  return memory;
 }
 
 /**

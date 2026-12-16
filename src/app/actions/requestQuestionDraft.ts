@@ -1,7 +1,8 @@
 /** Ask for a draft response to a question from the deal's documents, and say how the draft ended (#1626). */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { RequestDraft } from '../commands/drafts';
+import { RequestDraft, draftMemoryReceipt } from '../commands/drafts';
+import type { AppliedAgentMemory } from '../agentMemory';
 import { failureText, ok, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
@@ -17,7 +18,7 @@ const draftOutcome = (question: Pick<Question, 'draft'> | undefined): DraftOutco
   (question?.draft ? OUTCOMES[question.draft.status] : 'gone');
 
 /** A question's draft ending, with why when it failed. */
-export type DraftEnding = { questionId: string; outcome: DraftOutcome; error?: string };
+export type DraftEnding = { questionId: string; outcome: DraftOutcome; error?: string } & AppliedAgentMemory;
 
 /** How one draft ended, with why when it failed. */
 export function endedEntry(questionId: string, question: Pick<Question, 'draft'> | undefined): DraftEnding {
@@ -67,7 +68,8 @@ export function startQuestionDraft(
     return loaded;
   } : undefined;
   const resume = () => admit?.() ? undefined : resumeKeptDraft(store, dealId, ownQuestion(store, questionId));
-  return store.dispatch(RequestDraft, input, { idempotencyKey: draftRequestKey(questionId), admit }, prepare, resume);
+  const options = { idempotencyKey: draftRequestKey(questionId), admit };
+  return store.dispatch(RequestDraft, input, options, prepare, resume);
 }
 
 export const RequestQuestionDraft = defineAction({
@@ -78,7 +80,11 @@ export const RequestQuestionDraft = defineAction({
   async run(store, input) {
     const started = await startQuestionDraft(store, input);
     if (!started.ok) return started;
-    await store.settled(started.value.opId);
-    return ok(endedEntry(input.questionId, ownQuestion(store, input.questionId)));
+    const requestOpId = started.value.opId;
+    await store.settled(requestOpId);
+    return ok({
+      ...endedEntry(input.questionId, ownQuestion(store, input.questionId)),
+      ...draftMemoryReceipt(store.get(), { requestOpId }),
+    });
   },
 });

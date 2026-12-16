@@ -7,7 +7,7 @@ import type { ChecklistRow, FirstPassSummary, KeyInformationResult } from '../..
 import { make } from './dealKit';
 import { whenIndexed } from './indexingTestCompletion';
 
-export const READ: KeyInformationResult = { sent: 3, parties: [], details: 'x' };
+export const READ: KeyInformationResult = { sent: 3, parties: [], changes: [], notes: [] };
 export const PASS: FirstPassSummary = { written: [], gaps: [], unsettled: [], marked: [] };
 export const ONE_DOCUMENT = { docId: 'doc_1', name: 'a.pdf', folder: '' };
 export const ROW = { id: 'i_1', text: 'A listed item' } as unknown as ChecklistRow;

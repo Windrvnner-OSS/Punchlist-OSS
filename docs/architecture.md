@@ -31,9 +31,20 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 - Deal memory is stored on the deal as an array of topics, each with a name and Markdown text. A deal with no
   memory has no topics. Edits to the memory and deal header share the deal's version history, conflict resolution,
   and Undo. The backend reads the parties topic from that record for check and draft prompts.
-  `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
-  only when their citations are verified and appends deal details without replacing existing text. The private
-  apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
+  `LookUpKeyInformation` reads the documents inside a memory conversation (`src/backend/memoryLoop.ts`): the model
+  views and edits memory files with the memory tool's commands, run by the SDK's handler on a directory made from the
+  deal's topics (`src/backend/memoryDirectory.ts`, the parties topic is not in it). Its reply lists the parties, which
+  are appended only when their citations are verified. The chat agent, the check agent, the draft read and the standard
+  and quick checks run the same conversation. Memory commands within a turn run in order. When a standalone document
+  read retries after a transient failure, it stages a fresh directory with the acknowledged edits applied and
+  returns their net changes even if the retry fails. A lost attachment triggers one such restart.
+  In `ask --all-deals`, the memory tool offers only `view`. It stages topics other than parties in one read-only
+  subfolder per deal, named by its permanent deal ID. The prompt lists each deal as `deal id: deal name`.
+  A writable run returns the topics it changed. A draft reply writes those changes with the question update,
+  including on recovery. Draft all offers one memory Undo for the batch. A failed or stopped check or draft keeps
+  accepted changes and reports that the run did not finish. Finished background checks and standalone document
+  searches submit their changes to the same pending queue. A refusal warns with the failure text, and the round
+  watcher’s recovery scan retries the write.
   Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
   place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
   (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the
@@ -55,9 +66,10 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
-  A person decides changes to their own edits or reviews.
+  A person decides changes to their own edits or reviews,
+  except the deal memory, which the key-information lookup and the working agents may change and `undo` restores.
   The backend adds findings and may mark a finding "to reassess".
-  Any automatic update to AI-written content keeps the earlier text.
+  Any automatic update to AI-written content can be undone.
 
 ## The Store and commands
 

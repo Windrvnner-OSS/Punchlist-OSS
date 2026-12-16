@@ -10,6 +10,14 @@ import type { AgentKit, Sent } from './agentKit';
 import type { AgentRun } from './agentRun';
 import type { ToolSpec } from './service';
 import { oneLine } from '../domain/whitespace';
+import {
+  INLINE_MEMORY_TOOL, INLINE_MEMORY_VIEW, MEMORY_INSTRUCTIONS, VIEW_MEMORY_INSTRUCTIONS,
+  memoryToolSpec, viewMemoryToolSpec,
+} from './memoryTool';
+
+type ChatMemory = boolean | 'view';
+export const chatMemoryInstructions = (memory: ChatMemory) =>
+  memory === 'view' ? VIEW_MEMORY_INSTRUCTIONS : MEMORY_INSTRUCTIONS;
 
 /** a text cut to at most `max` characters, ending in "…" when it was cut */
 export const shorten = (text: string, max: number) =>
@@ -89,7 +97,9 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
   + 'only once the person has agreed: you are told when to ask them, and then';
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
-export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true) => [
+export const inlineTools = (
+  width: number, adding = false, idsOnly = false, workbooks = true, memory: ChatMemory = false,
+) => [
   `${ROLE} Each turn, reply with JSON and nothing else: one of these objects, or a list of the tool calls below, `
     + 'which all run together. Send the answer on its own.',
   `{"tool": "search", "what": ${SEARCH_TARGETS.map((what) => `"${what}"`).join(' | ')}, `
@@ -105,6 +115,7 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
     '{"tool": "add_questions", "questions": ["a question, exactly as the person wrote it"], "notes": "…"}',
     `  ${ADD_HELP}`,
   ] : []),
+  ...(memory ? [memory === 'view' ? INLINE_MEMORY_VIEW : INLINE_MEMORY_TOOL, chatMemoryInstructions(memory)] : []),
   `{"text": ${idsOnly ? '"the requested ids"' : UNIT_SHAPE}, `
     + '"sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
     + 'page"}], "offer": {"action": "open page" | "add unresolved" | "log question", "deal": "…", '
@@ -115,10 +126,24 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
     + 'kept. Give notes once a turn, on any call.',
 ].join('\n');
 
+function toolNames(adding: boolean, memory: ChatMemory): string[] {
+  const names = ['search', 'read', 'folder', 'brief'];
+  if (adding) names.push('add_questions');
+  if (memory) names.push(memoryToolSpec.name);
+  return names;
+}
+
+/** Name the tools the model can use when it asks for an unavailable tool. */
+export function unknownChatTool(tool: string, adding: boolean, memory: ChatMemory): string {
+  const quoted = toolNames(adding, memory).map((name) => `"${name}"`);
+  return `There is no tool:\n${asData(tool)}\nUse ${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}, or answer.`;
+}
+
 /** the same tools, called natively (`native`): the model calls one or more each turn */
-export const nativeTools = (adding = false, idsOnly = false) => [
-  `${ROLE} Each turn, call one or more tools: search, read, folder, brief${adding ? ', add_questions' : ''} or answer. `
+export const nativeTools = (adding = false, idsOnly = false, memory: ChatMemory = false) => [
+  `${ROLE} Each turn, call one or more tools: ${toolNames(adding, memory).join(', ')} or answer. `
     + 'Calls in one turn run together. Call answer on its own, once you have what you need.',
+  ...(memory ? [chatMemoryInstructions(memory)] : []),
   idsOnly ? 'Put the requested ids in the "text" of your answer.' : `${CITE_RULE} ${UNIT_RULE}`,
   '"notes" carry what you have learned from one turn to the next. Give notes once a turn, on any call.',
 ].join('\n');
@@ -183,7 +208,9 @@ const answerSpec = (idsOnly: boolean): ToolSpec => ({
 });
 
 /** the tools as the service's own function tools */
-export const toolSpecs = (width: number, adding = false, idsOnly = false, workbooks = true): ToolSpec[] => [
+export const toolSpecs = (
+  width: number, adding = false, idsOnly = false, workbooks = true, memory: ChatMemory = false,
+): ToolSpec[] => [
   {
     name: 'search',
     description: SEARCH_HELP,
@@ -222,6 +249,7 @@ export const toolSpecs = (width: number, adding = false, idsOnly = false, workbo
     },
   },
   ...(adding ? [ADD_QUESTIONS_SPEC] : []),
+  ...(memory ? [memory === 'view' ? viewMemoryToolSpec : memoryToolSpec] : []),
   answerSpec(idsOnly),
 ];
 

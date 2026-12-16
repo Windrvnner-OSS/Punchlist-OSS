@@ -34,12 +34,12 @@ function blocks(reply: string): string[] {
 /** every top-level object of a text, parsed, in order: how a reply holding several is told from one holding a list */
 export const topLevelObjects = (text: string): Record<string, unknown>[] => blocks(text).map(parse).filter(isObject);
 
-type JsonReadOptions = { tailFirst?: boolean };
+type JsonReadOptions = { tailFirst?: boolean; namedFields?: boolean };
 
 /**
  * The object in a reply. `keys` are the fields that were asked for: of the objects found, the first that has one of them
  * is the answer, so an aside in braces is not mistaken for it. A reply that is nothing but a list is taken as the
- * first key's list. Null when there is nothing to read.
+ * first key's list unless the caller requires named fields. Null when there is nothing to read.
  */
 export function readJson(reply: string, keys: string[], options: JsonReadOptions = {}): Record<string, unknown> | null {
   const text = String(reply ?? '').replace(/^﻿/, '').trim();
@@ -48,7 +48,7 @@ export function readJson(reply: string, keys: string[], options: JsonReadOptions
   for (const whole of [text, ...fencedIn(text)]) {
     if (!whole.startsWith('[')) continue;
     const v = parse(whole);
-    if (Array.isArray(v)) return { [keys[0]]: v };
+    if (Array.isArray(v)) return options.namedFields ? null : { [keys[0]]: v };
   }
   let fallback: Record<string, unknown> | null = null;
   for (const v of objectsIn(text, options)) {

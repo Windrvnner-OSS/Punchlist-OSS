@@ -20,7 +20,8 @@ function policyEntries(entry: EntryPolicy, names: string[]): [string, EntryPolic
 const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: Follow-ups, inverses, private provenance, and Undo controls stay on their existing Store paths.
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
-    'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
+    'ApplyAgentMemory', 'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress',
+    'RecordQaLogExport',
     'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'MoveQaLogFolder',
     'MoveQaLogFile',
     'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',

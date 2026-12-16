@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { readFileSync, rmSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
 import { ok } from '../../src/domain/result';
+import { memRepo } from '../adapters/memRepo';
 import { emptyDeal, make } from '../app/dealKit';
+import { setup as modelStandIn } from '../backend/reviewKit';
 import { setup } from './runnerHarness';
 
 async function memoryCli(
@@ -53,6 +55,24 @@ it('reads full topics by line and includes raw memory in the deal read', async (
   expect(await removeParty(cli, dealId, '2')).toBe(0);
 });
 
+it('offers view-only memory to the model through ask --all-deals', async ({ onTestFinished }) => {
+  const repo = memRepo(() => '2026-11-09T16:00:00.000Z');
+  const { ai, svc } = modelStandIn(() => ({ text: 'No changes found.', sources: [] }), {}, {
+    repo, toolCalls: 'native',
+  });
+  const converse = vi.spyOn(svc, 'converse');
+  const { go, err } = await memoryCli(onTestFinished, { repo, ai: { answer: ai.answer } });
+
+  expect(await go('ask', '--all-deals', '--message', 'What changed?'), err.join('')).toBe(0);
+  const request = converse.mock.calls[0]?.[0];
+  const memory = request?.tools?.find(({ name }) => name === 'memory');
+  expect(memory).toMatchObject({
+    parameters: { oneOf: [{ properties: { command: { const: 'view' } } }] },
+  });
+  expect(memory?.native).toBeUndefined();
+  expect(request?.system).toContain('read-only');
+});
+
 it('refuses a role that would read back as part of the party name', async ({ onTestFinished }) => {
   const { go, err, dealId } = await memoryCli(onTestFinished);
   expect(await go('add', 'parties', '--role', 'Lender: Agent', '--name', 'Bank', '--deal', dealId)).toBe(1);
@@ -90,7 +110,7 @@ it('keeps existing counterparty input handling for edit deals', async ({ onTestF
 });
 
 it('looks up key information on the named deal even when its data room is empty', async ({ onTestFinished }) => {
-  const keyInformation = async () => ok({ sent: 0, parties: [], details: '' });
+  const keyInformation = async () => ok({ sent: 0, parties: [], changes: [], notes: [] });
   const { go, out } = await memoryCli(onTestFinished, { ai: { keyInformation } });
   expect(await go('look', 'up', '--deal', 'Proseware', '--format', 'json')).toBe(0);
   expect(JSON.parse(out.at(-1)!)).toMatchObject({
@@ -100,7 +120,9 @@ it('looks up key information on the named deal even when its data room is empty'
 
 it('shows the lookup evidence and can undo both topics from one handle', async ({ onTestFinished }) => {
   const keyInformation = async () => ok({
-    sent: 1, details: 'The transaction is an acquisition.',
+    sent: 1,
+    changes: [{ topic: 'details', text: '## Transaction\nThe transaction is an acquisition.\n' }],
+    notes: [],
     parties: [
       { role: 'Target', name: 'Proseware', sources: [{ doc: 'Sale agreement.pdf', loc: 'p. 1', docId: 'sale' }] },
       { role: 'Sponsor', name: 'North-West', sources: [], reason: 'No verified source' },
@@ -115,8 +137,11 @@ it('shows the lookup evidence and can undo both topics from one handle', async (
   expect(undoHandle).toEqual(expect.any(String));
   expect(await go('memory', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toContain('- Target: Proseware — Sale agreement.pdf, p. 1');
+  expect(out.at(-1)).toContain('## Transaction');
   expect(out.at(-1)).toContain('The transaction is an acquisition.');
+  expect(await go('status', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toContain('Not added: Sponsor: North-West: No verified source');
+  expect(await go('memory', '--deal', dealId)).toBe(0);
   expect(await go('undo', undoHandle)).toBe(0);
   expect(await go('memory', '--deal', dealId)).toBe(0);
   expect(out.at(-1)).toContain('No memory topics.');

@@ -6,8 +6,9 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';
-import { ask, attached, doc, setup } from './folderReadKit';
+import { ask, attached, clock, doc, setup } from './folderReadKit';
 import { quoted } from './aiKit';
+import { memRepo } from '../adapters/memRepo';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
@@ -53,12 +54,23 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const wrong = `${wrongDealId}/${clean.docId}`;
     const mention = home ? `${handle}.` : `See the clean draft ${handle}.`;
     const reply = { text: `${mention} [^1]`, sources: [quoted({ doc: noticeHandle, page: 1 })] };
+    const repo = memRepo(clock);
+    if (home) {
+      const data = {
+        id: dealId, name: 'Financing', memory: [{ topic: 'terms', text: 'Earlier research.' }],
+      };
+      expectOk(await repo.transaction({
+        writes: [{ kind: 'deal', id: dealId, data, expectedRev: null }],
+        index: { dealId: '_', add: [{ kind: 'deal', id: dealId }] },
+      }));
+    }
     const s = setup(records, (call, turn) => turn === 1
       ? { tool: 'folder', folder: 'Attachments' }
       : turn === 2 && call.prompt.includes(mention) ? reply : { text: 'Finished.', sources: [] }, {
-      // Fit the excerpt, its fence and its citation (and the always-offered chat search), but leave out the longer path
-      // for the unavailable file.
-      compactAt: home ? 2448 : 2582,
+      repo,
+      // Fit the fenced excerpt and citation with the chat instructions and deal listing.
+      // Leave out the unavailable file's longer path so the excerpt is the only source of its handle.
+      compactAt: home ? 2580 : 2782,
       reads: (_call, turn) => home && turn === 1
         ? { ...reply, text: reply.text.replace(handle, wrong) }
         : reply,

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { fail, ok, type Result, failureText } from '../../domain/result';
+import { fail, ok, type Failure, type Result, failureText } from '../../domain/result';
 import type { KeyInformationResult } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { ApplyKeyInformation, lookupTarget, RequestKeyInformation } from '../commands/keyInformation';
@@ -15,7 +15,9 @@ import { storeMap } from '../storeMap';
 type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string; alreadyDone?: true };
 type LookupResult = Result<LookupOutcome>;
 const pending = storeMap<Promise<LookupResult>>();
-const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
+const emptyRoom = () => ok({
+  sent: 0, parties: [], changes: [], notes: [], message: 'No documents to look up',
+});
 
 /** whether the data room is known to hold no documents */
 export async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
@@ -36,7 +38,7 @@ async function runLookup(store: Store, dealId: string, onlyIfUnsettled: boolean)
   const missing = dealMissing(store, dealId);
   if (missing) return missing;
   if (onlyIfUnsettled && lookupSettled(store, dealId)) {
-    return ok({ sent: 0, parties: [], details: '', alreadyDone: true });
+    return ok({ sent: 0, parties: [], changes: [], notes: [], alreadyDone: true });
   }
   if (await knownEmpty(store, dealId)) return emptyRoom();
   clearDeclined(store, dealId);
@@ -50,13 +52,13 @@ async function runLookup(store: Store, dealId: string, onlyIfUnsettled: boolean)
       ended = receipt;
       return;
     }
+    const { opId } = receipt.value;
+    const undoOpId = store.get().ops[opId]?.inverse ? opId : undefined;
     if (!outcome.ok) {
-      ended = fail({ kind: 'failed', ...outcome.error });
+      ended = failedLookup(outcome.error, undoOpId);
       return;
     }
     if (outcome.value.sent) clearKeyInformationWriteFailure(store.services.local, dealId);
-    const { opId } = receipt.value;
-    const undoOpId = store.get().ops[opId]?.inverse ? opId : undefined;
     ended = outcome.value.sent
       ? ok({ ...outcome.value, ...(undoOpId ? { undoOpId } : {}) })
       : emptyRoom();
@@ -68,6 +70,21 @@ async function runLookup(store: Store, dealId: string, onlyIfUnsettled: boolean)
   await store.settled(started.value.opId);
   if (writeFailure) await recordWriteFailure(store, dealId, writeFailure);
   return ended ?? fail({ kind: 'failed', message: 'The key information lookup did not finish' });
+}
+
+function failedLookup(
+  { agentMemory, ...error }: Extract<z.output<typeof ApplyKeyInformation.input>['outcome'], { ok: false }>['error'],
+  undoOpId: string | undefined,
+): LookupResult {
+  const memoryTopics = agentMemory?.memory?.map(({ topic }) => topic);
+  const memoryNotes = agentMemory?.memoryNotes;
+  // The effect's input is not re-parsed, so the failure keeps its own kind and reason, which the auto-run reads.
+  const failure = { ...error, kind: error.kind ?? 'failed' } as Failure;
+  if (!agentMemory) {
+    const message = error.reason === 'stopped' ? error.message : failureText(error);
+    return fail({ ...failure, message });
+  }
+  return fail({ ...failure, memoryNote: { memoryTopics, memoryNotes, undoOpId } });
 }
 
 async function recordWriteFailure(

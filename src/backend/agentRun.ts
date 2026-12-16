@@ -23,6 +23,7 @@ import {
 } from './presentSources';
 import {
   addReads, callScope, currentCall, readsOfTurn, unreadInTurn, withoutListedHandles, withoutListedReads,
+  withoutMemoryArguments,
 } from './agentCalls';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
@@ -187,22 +188,29 @@ export class AgentRun {
   }
 
   addToolResult(
-    call: string, text: string, pinned = false, from: { callAt?: number; rerun?: () => void; failed?: boolean } = {},
+    call: string, text: string, pinned = false,
+    from: { callAt?: number; rerun?: () => void; failed?: boolean; isError?: boolean } = {},
   ): Entry {
     this.noteListing(text);
-    return this.ledger.add(call, text, from.rerun, pinned, from.callAt, from.failed);
+    return this.ledger.add(call, text, from.rerun, pinned, from.callAt, from.failed, from.isError);
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */
-  textForIdCheck(text: string, keys: string[], preparation?: Preparation): string {
+  textForIdCheck(text: string, keys: string[], preparation?: Preparation, memory = false): string {
     const shown = new Set(this.keptListedHandles(preparation));
-    if (!shown.size) return text;
+    if (!shown.size && !memory) return text;
     const reply = readJson(text, keys);
-    if (reply?.tool === 'read') return JSON.stringify(withoutListedReads(reply, shown));
+    const single = memory ? withoutMemoryArguments(reply) : reply;
+    if (single !== reply) return JSON.stringify(single);
+    if (shown.size && reply?.tool === 'read') return JSON.stringify(withoutListedReads(reply, shown));
     // A list of calls reaches the same check: native calls (ai.ts checkedText) and in-line calls (agentCalls.ts)
     const calls = reply?.[keys[0]];
     if (!Array.isArray(calls)) return text;
-    return JSON.stringify({ ...reply, [keys[0]]: calls.map((call) => withoutListedHandles(call, shown)) });
+    const checked = calls.map((call) => {
+      const withKnownReads = withoutListedHandles(call, shown);
+      return memory ? withoutMemoryArguments(withKnownReads) : withKnownReads;
+    });
+    return JSON.stringify({ ...reply, [keys[0]]: checked });
   }
 
   private readRecords(): DealDoc[] {

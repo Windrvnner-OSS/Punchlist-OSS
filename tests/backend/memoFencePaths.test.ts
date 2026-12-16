@@ -125,15 +125,20 @@ it.each(modes)('handles a fence echo in a %s chat turn (%s tool calls)', async (
   }
 });
 
-it('key information refuses a code issued in the document listing', async () => {
+it('key information retries a tool call that echoes an issued document fence code', async () => {
   const deck = doc(1, 'Approval.pptx', { notes: 1 });
   const docs = { d1: [deck] };
   const note = 'The approval is pending.';
   const fixture = setup((call, attempt) => {
+    if (!call.files.length) return { parties: [] };
     const code = fenced(`slide 1: ${note}`).exec(call.prompt)![1];
-    return { parties: [], details: attempt === 1 ? `[Document ${code}]` : note };
-  }, docs, { notes: async () => ok([{ slide: 1, text: note }]), agent: agentFinds(docs, [[deck]]) });
-  expect(val(await fixture.ai.keyInformation('d1')).details).toBe(note);
+    const fileText = attempt === 1 ? `[Document ${code}]` : note;
+    return { tool: 'memory', command: 'create', path: '/memories/Approval', file_text: fileText };
+  }, docs, { notes: async () => ok([{ slide: 1, text: note }]), agent: agentFinds(docs, [[deck]]), talks: true });
+
+  const result = val(await fixture.ai.keyInformation({ dealId: 'd1', memory: [] }));
+
+  expect(result.changes).toEqual([{ topic: 'Approval', text: note }]);
   expect(fixture.calls[1].prompt).toContain('not a name or a source');
 });
 

@@ -265,8 +265,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and `refresh findings` updates it from the documents.
-- The app may update its own AI-written content when documents change and keeps the earlier text. A person decides
-  changes to their own edits or reviews.
+- The app may update its own AI-written content when documents change, and `undo` restores the earlier text.
+  A person decides changes to their own edits or reviews,
+  except the deal memory, which the key-information lookup and the working agents may change and `undo` restores.
 - The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
   undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
@@ -1291,7 +1292,17 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 
 ## Deal memory
 
-- Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
+- Decision: Deal memory is a set of Markdown topic files the model names. The key-information lookup, the check
+  (first pass, standard, quick, document finding), the draft read and single-deal chat view and edit them with the
+  memory tool's commands (view, create, str_replace, insert, delete, rename), run by the SDK's handler on a directory
+  made from the deal's topics, in the same conversation as the request. No memory topic text is placed in a request:
+  the model reads topics through the tool's view command (#1739).
+- Decision: All-deals chat stages memory read-only under each permanent deal ID and lists the deals as
+  `deal id: deal name` in the prompt (#1739).
+- Decision: Memory commands in one model turn run in the order issued (#1739). A standalone document read that
+  loses its attachment restarts once (#411).
+- Decision: A standalone document read retried after a transient failure stages memory with the acknowledged edits
+  applied and returns their net changes even if the retry fails.
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
 - Decision: A check item that names no party concerns the target. A document about another party does not satisfy an
@@ -1309,6 +1320,12 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
+- Decision: A run's changed topics, and only those, are applied to the deal's current memory in one write; a topic the
+  run did not change keeps a person's edit made meanwhile. The parties topic is not a memory file: parties come back in
+  the lookup's reply and are applied as before. A run may replace or remove a topic a person wrote, and one `undo`
+  restores all the run's changes (#1739).
+- Decision: Each draft reply saves its accepted memory in the same write, including recovered and failed replies.
+  Draft All offers one memory Undo for its batch (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 - Decision: The lookup and the first check run by default after documents are indexed, including documents the folder
@@ -1321,8 +1338,8 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 
 - Decision: A deal's memory replaces a separate fact record; the app keeps no second list of deal facts.
 - Decision: The app holds no side information; a deal records its parties and their roles in its deal memory.
-- Decided, not built yet: a note has no Reviewed mark.
-- Decided, not built yet: a deleted note that a later document states again comes back as a new note.
+- Decided: a note has no Reviewed mark.
+- Decided: a section removed from the deal details that a later document states again comes back as a new section.
 
 ## Built, awaiting confirmation
 

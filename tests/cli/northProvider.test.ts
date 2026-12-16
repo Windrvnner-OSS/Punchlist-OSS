@@ -159,8 +159,9 @@ test('North native tools continue the conversation and receive their correlated 
       expect(await cli.ok(['ask', '--message', 'What is the deal overview?']))
         .toMatchObject({ state: 'done' });
       const first = north.chats.findIndex((body) => body.tools);
+      // The memory tool is always offered, so the turn must be able to end on a plain reply: no REQUIRED.
+      expect(north.chats[first]).not.toHaveProperty('tool_choice');
       expect(north.chats[first]).toMatchObject({
-        tool_choice: 'REQUIRED',
         tools: expect.arrayContaining([{ type: 'north_tool', north_tool: { name: 'file_reader' } }]),
       });
       expect(north.chats[first + 1]).toMatchObject({

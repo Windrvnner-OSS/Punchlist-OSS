@@ -23,7 +23,8 @@
  */
 import { openTalk } from './talkStore';
 import {
-  NO_RESULT, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
+  hasMemoryTool, hasUserMessage, NO_RESULT, toolCall, toolResultText, withJoinedShared,
+  type ModelService, type ReportUse, type TokenUse, type ToolCall, type ToolResult, type ToolSpec,
 } from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
@@ -460,36 +461,41 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation told the earlier chat. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result, or a plain note when it has none.
-    async converse(input, report) {
+    async converse(request, report) {
+      const input = withJoinedShared(request);
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
-      const answer = (ids: string[]) => ids.map((id) => ({
-        id, text: input.results?.find((x) => x.id === id)?.text || NO_RESULT,
-      }));
+      const user = hasUserMessage(input);
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);
         const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
         const before = c.at(-1)?.tool_calls?.map((x) => x.id) ?? [];
-        const messages: ChatMessage[] = [...c, ...answer(before).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: chatParts(input.files, input.prompt) }];
-        const tools = input.tools?.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
-        const r = await chat({ model, messages, ...(tools ? { tools, tool_choice: 'required' } : {}) }, report);
+        const messages: ChatMessage[] = [
+          ...c, ...answeredCalls(before, input.results).map((result) => ({
+            role: 'tool', tool_call_id: result.id, content: result.text,
+          })),
+        ];
+        if (user) messages.push({ role: 'user', content: chatParts(input.files, input.prompt) });
+        const r = await chat({ model, messages, ...functionTools(input.tools, chatFunction) }, report);
         talks.set(id, [...messages, r.message]);                                 // kept only once the turn is whole
         return { text: r.text, conversation: id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
       }
       const last = input.conversation;
       const before = last ? pending.get(last) ?? await calledIn(last) : [];
-      const tools = input.tools?.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
       let r: Awaited<ReturnType<typeof respond>>;
       const opening = responsesOpening(input, last);
       const threshold = input.compactAt;
-      const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
+      const results = answeredCalls(before, input.results).map(responseToolOutput);
       try {
         r = await respond({
           model, store: true, ...(last ? { previous_response_id: last } : {}),
-          ...(tools ? { tools, tool_choice: 'required' } : {}),
+          ...functionTools(input.tools, responseFunction),
           ...(threshold ? compactionField(threshold) : {}),
-          input: [...results, ...opening, { role: 'user', content: inputParts(input.files, input.prompt) }],
+          input: [
+            ...results, ...opening,
+            ...(user ? [{ role: 'user', content: inputParts(input.files, input.prompt) }] : []),
+          ],
         }, report);
       } catch (e) {
         const identity = { provider: o.route ?? 'openai', model };
@@ -572,6 +578,29 @@ type ChatReply = {
   prompt_filter_results?: unknown;
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
 };
+
+function answeredCalls(ids: string[], results: ToolResult[] | undefined) {
+  return ids.map((id) => {
+    const result = results?.find((entry) => entry.id === id);
+    return { id, text: result ? toolResultText(result) || NO_RESULT : NO_RESULT };
+  });
+}
+
+function functionTools<T>(tools: ToolSpec[] | undefined, encode: (tool: ToolSpec) => T) {
+  return tools ? { tools: tools.map(encode), tool_choice: hasMemoryTool(tools) ? 'auto' : 'required' } : {};
+}
+
+function chatFunction({ name, description, parameters }: ToolSpec) {
+  return { type: 'function', function: { name, description, parameters } };
+}
+
+function responseFunction({ name, description, parameters }: ToolSpec) {
+  return { type: 'function', name, description, parameters, strict: false };
+}
+
+function responseToolOutput({ id, text }: { id: string; text: string }) {
+  return { type: 'function_call_output', call_id: id, output: text };
+}
 
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };

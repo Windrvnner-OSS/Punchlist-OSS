@@ -1,4 +1,5 @@
 import { Store } from '../app/store';
+import { applyBackgroundAgentMemory, retainRefusedMemory } from '../app/agentMemory';
 import { startUnattended } from '../app/unattended';
 import { StoreLifetime } from '../app/storeLifetime';
 import { realTime, type After, type Time } from '../app/storeTime';
@@ -66,6 +67,12 @@ export function createFolderRuntime(
 
   // #1739: Register admitted work before it can invoke a service or enter a Store queue.
   const accept = <T>(run: () => Promise<T>) => work.track(Promise.resolve().then(run));
+  backend.onBackgroundMemory?.((dealId, result) => {
+    const person = store.get().user?.name;
+    return accept(() => store.detached(() => applyBackgroundAgentMemory(store, dealId, result, person)));
+  });
+
+  retainRefusedMemory(store, (dealId, changes) => backend.ai.retainMemory(dealId, changes));
 
   async function boot(): Promise<Result<void>> {
     await store.boot();

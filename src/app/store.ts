@@ -66,7 +66,7 @@ import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, recordLabel } from './recordLabel';
-import type { Services, SessionValue, Loaded, CheckSummary } from '../ports';
+import type { Services, SessionValue, Loaded, CheckSummary, MemoryChange } from '../ports';
 import {
   ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
@@ -78,11 +78,13 @@ import { keepUnseen } from './recovered';
 import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { protectedImports } from './commands/importQuestions';
+import { ApplyAgentMemory } from './commands/dealMemory';
 import { ConversationThreads } from './storeConversations';
 import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
-import { runCheck } from './actions/checkEverything';
+import { applyCheckMemory, runCheck } from './actions/checkEverything';
+import { showAgentMemory } from './agentMemory';
 import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
@@ -94,7 +96,7 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { dismissKeptNotice, keepLocalNotice, readKeptNotices, type KeptNotice } from './keptNotices';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
-import { unsavedDraftWhy } from './commands/drafts';
+import { keepDraftMemoryReceipt, unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
 import { runSharedWork } from '../backend/workOwners';
 import { detachedRun, effectRun } from './hostStopRuns';
@@ -160,8 +162,12 @@ export const ALIVE_MS = 5_000, STALE_MS = 20_000;
  * that asked for it), so planning one again never writes over anyone's work.
  */
 const KEPT_REPLIES = new Set(['ApplyDraft']);
-/** a reply that carries work: a draft whose model call failed carries none, and shows as failed whether it is written or not */
-function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
+/** A draft without an answer can still carry changes from accepted memory rounds. */
+function keepsWork(command: string, input: unknown): boolean {
+  if (!KEPT_REPLIES.has(command)) return false;
+  const result = (input as { result?: { status?: unknown; memory?: MemoryChange[] } } | null)?.result;
+  return result?.status !== 'failed' || !!result.memory?.length;
+}
 /** the deal a refused plan is for, which a refusal naming a deal names (#27) */
 const namedDeals = (plan: Plan): string[] | undefined => {
   const id = plan.purgeDeal ?? plan.dealId;
@@ -725,10 +731,18 @@ export class Store {
    * Pending and interrupted operations are never removed, nor a save that could not be written (pending in the journal),
    * nor a deal's last import while it can be undone.
    */
+  private readonly activeDraftBatches = new Set<string>();
+
+  retainDraftBatchMemory(batchId: string): () => void {
+    this.activeDraftBatches.add(batchId);
+    return () => { this.activeDraftBatches.delete(batchId); };
+  }
+
   /** Keep the journal outcome while a retained import may still refer to it. */
   private canPrune(operation: Operation, kept: Set<string>, lastImports: Set<string>) {
     return operation.state !== 'pending' && operation.state !== 'interrupted'
       && !this.unwritten.has(operation.id) && !kept.has(operation.id) && !lastImports.has(operation.id)
+      && !keepDraftMemoryReceipt(this.state, operation, this.activeDraftBatches)
       && !operation.idempotencyKey?.startsWith('qa-import:');
   }
 
@@ -923,14 +937,21 @@ export class Store {
     this.toast(`Not updated: ${failureText(error)}`, 'warn');
   }
 
+  writeAgentMemory(dealId: string, changes: MemoryChange[], admit: DispatchOptions['admit']) {
+    return this.tryReply(ApplyAgentMemory, { dealId, changes }, { keep: false, admit });
+  }
+
   /**
    * One try at writing a kept reply. A reply planned against a question that another PC changed in the moment before it was
    * written (its change had reached the folder but not this Store) is planned again against the question as it now
    * stands,
    * as long as reading it again finds it moved: each refusal then means another PC's change really arrived.
    */
-  private async tryReply(cmd: Command<any>, input: unknown, o: { keep: boolean; again?: Failure['kind'] }): Promise<Result<{ opId: string }>> {
-    const opts = { quiet: true, system: true, ...(o.keep ? { keep: true, idempotencyKey: replyKey(input), again: o.again } : {}) };
+  private async tryReply(
+    cmd: Command<any>, input: unknown, o: { keep: boolean; again?: Failure['kind']; admit?: DispatchOptions['admit'] },
+  ): Promise<Result<CommandReceipt>> {
+    const opts = { quiet: true, system: true, admit: o.admit,
+      ...(o.keep ? { keep: true, idempotencyKey: replyKey(input), again: o.again } : {}) };
     // a record this Store does not hold (after a restart, its deal not loaded yet) is read first: a read that
     // fails is no
     // reason to take it as deleted, which would end the reply with nothing written
@@ -1948,12 +1969,15 @@ export class Store {
    * longer stand come back marked, and new findings arrive as they do from the first pass. One check a deal at a time.
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
+    const person = this.get().user?.name;
     const run = runCheck(this, { dealId, deep, onlyLeft });
     if (!run.ok) return;
     const result = await run.value;
+    const applied = await applyCheckMemory(this, dealId, result, person);
     // #2009: only a check its stop ended is stopped; a provider failure that lands as the stop fires is told
     if (endedByStop(result)) this.checkStopped(dealId);
-    else this.checkEnded(dealId, result);
+    else this.checkEnded(dealId, applied);
+    if (!applied.ok && applied.error.memoryNote) showAgentMemory(this, dealId, applied.error.memoryNote);
   }
   /**
    * #2009: a check whose request (or the host) stopped did not fail: the deal is free again, its last check record

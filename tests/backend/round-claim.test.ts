@@ -255,8 +255,9 @@ it('ends the model call still out on a round when the round ends for an older on
     expect(log().some((line) => line.abandoned?.round === SOURCE && line.abandoned.to === 'r_A')).toBe(true);
     expect(calls[0]?.aborted).toBe(true);
     // the cut call is no failure of the first pass: it goes on in the older round
-    await vi.advanceTimersByTimeAsync(WATCH * 6);
-    expect(log().some((line) => line.member?.round === 'r_A' && line.pc === OFFICE)).toBe(true);
+    await vi.waitFor(() => {
+      expect(log().some((line) => line.member?.round === 'r_A' && line.pc === OFFICE)).toBe(true);
+    }, inMemoryWait);
   } finally {
     answer.resolve();
     await close();
@@ -275,8 +276,9 @@ it('a first pass follows a yield another PC recorded for its round (#2009)', asy
     say(PEER, { abandoned: { round: SOURCE, to: OLDER } });
     mayClaim.resolve(true);
     mayReturn.resolve();
-    await vi.advanceTimersByTimeAsync(WATCH * 6);
-    expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
+    await vi.waitFor(() => {
+      expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
+    }, inMemoryWait);
   } finally {
     await close();
   }

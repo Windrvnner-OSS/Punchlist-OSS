@@ -80,6 +80,8 @@ export interface Turn {
   listing: string;
   /** the turn's number, and whether it is the last */
   turnLine: string;
+  /** a first-turn reminder when reusing a conversation's existing system prompt */
+  resumeReminder?: string;
   /** a document as listed to the main session, to be cited by its id */
   docLine(sent: Sent): string;
   /** the system prompt with the tools as JSON blocks, and what a reply must hold */
@@ -479,7 +481,7 @@ export class KeptConversation {
 
   private messageBody(turn: Turn, fresh: boolean, now: string, found?: string): string {
     if (fresh) return turn.full(true);
-    if (this.told < 0) return turn.full(false);
+    if (this.told < 0) return turn.full(false) + (turn.resumeReminder ?? '');
     const rest = this.newSince(turn, now);
     return found === undefined ? rest : `${found}\n\n${rest}`;
   }
@@ -499,9 +501,11 @@ export class KeptConversation {
     const loose = textOf(entries.filter((entry) => entry.callAt === undefined));
     const lacking = this.calls.findIndex((_id, at) => own(at) === undefined);
     const lackingText = loose || NO_RESULT;
-    const results = this.calls.map((id, at) => ({
-      id, text: own(at) ?? (at === lacking ? lackingText : NO_RESULT), ...(entryAt(at)?.failed ? { failed: true } : {}),
-    }));
+    const results = this.calls.map((id, at) => {
+      const entry = entryAt(at);
+      const text = entry?.text ?? (at === lacking ? lackingText : NO_RESULT);
+      return { id, text, ...(entry?.failed ? { failed: true } : {}), ...(entry?.isError ? { isError: true } : {}) };
+    });
     return { results, rest: lacking < 0 && loose ? loose : undefined };
   }
 

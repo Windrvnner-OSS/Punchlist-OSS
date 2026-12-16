@@ -16,21 +16,24 @@ import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import type { Source } from '../domain/model';
-import type { Research } from '../ports';
+import type { MemoryChange, Research } from '../ports';
+import type { BetaLocalFilesystemMemoryTool } from '@anthropic-ai/sdk/tools/memory/node';
+import { withMemoryDirectory } from './memoryDirectory';
+import { memoryToolSpec, runMemoryCommand } from './memoryTool';
 import { modelStrings, list as listOf } from './lenient';
 import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import {
   agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
 } from './agentKit';
-import { callsProblem, recordCalls, runTurn, turnOf } from './agentCalls';
+import { callsProblem, recordCalls, runTurn, turnOf, type CallOutput } from './agentCalls';
 import { AgentRun } from './agentRun';
 import { sameDoc } from './agentBatches';
 import { causeOf } from './aiFailure';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
+import { CHECK_KEYS, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, nativeCheckTools, openFolderTool }
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
@@ -61,6 +64,8 @@ export interface Checked {
   cause?: string;
   /** Original refusal for checklist placement, before it is projected to rows. */
   refusal?: Error;
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
 }
 type CheckLimits = ReturnType<typeof agentLimits>;
 type CheckOptions = Omit<AgentOptions, 'folderDocs'>;
@@ -68,8 +73,8 @@ type CheckOptions = Omit<AgentOptions, 'folderDocs'>;
 /** the cause of a run whose replies could not be read, though the service answered */
 const NO_USABLE_REPLY = 'The service answered, but no reply could be read as JSON after the retries';
 
-/** the tool that writes the run's shared state, so the calls of it in a turn run one at a time in call order */
-const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read']);
+/** calls that update shared state run one at a time in call order */
+const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', memoryToolSpec.name]);
 
 const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 
@@ -77,9 +82,16 @@ const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 export function checkAgent(kit: AgentKit, opts: CheckOptions = {}) {
   const limits: CheckLimits = agentLimits(opts);
   return {
-    check(question: CheckQuestion): Promise<Checked> {
+    async check(question: CheckQuestion): Promise<Checked> {
       const progress: Run = { steps: [], t0: kit.now(), stopped: false, toolStop: new AbortController() };
-      return new CheckLoop(kit, question, progress, limits).work();
+      const loop = new CheckLoop(kit, question, progress, limits);
+      const topics = question.memory ?? await kit.memoryTopics?.(question.deals[0]) ?? [];
+      const { result, changes, notes } = await withMemoryDirectory(topics, (tool) => loop.work(tool));
+      return {
+        ...result,
+        ...(changes.length ? { memory: changes } : {}),
+        ...(notes.length ? { memoryNotes: notes } : {}),
+      };
     },
   };
 }
@@ -93,6 +105,7 @@ class CheckLoop {
   /** the tool calls the tools declined: one declined twice ends the tools */
   private readonly failures = new ToolFailures();
   private readonly unread = new Set<string>();
+  private memoryTool?: BetaLocalFilesystemMemoryTool;
   private turnNow: Turn | undefined;
   private itemsBeforeCorrection?: CheckedItem[];
 
@@ -119,7 +132,8 @@ class CheckLoop {
     return this.kit.talk ? this.conversation.held(this.turnNow, charsPerToken) : this.turnNow.full(true).length;
   }
 
-  async work(): Promise<Checked> {
+  async work(memoryTool: BetaLocalFilesystemMemoryTool): Promise<Checked> {
+    this.memoryTool = memoryTool;
     try {
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const done = await this.takeTurn(turnNumber);
@@ -215,6 +229,7 @@ class CheckLoop {
 
   private turnOf(turnNumber: number, files: string[], listing: string, preparation: Preparation): Turn {
     const { kit, limits } = this;
+    const memory = !!this.memoryTool;
     const failed = this.failures.tripped ? ` ${FAILED_TWICE}` : '';
     const ending = this.isLast(turnNumber)
       ? `${failed} It is your last: answer now from what you have, with no tool. An item with no document is a gap.`
@@ -225,9 +240,9 @@ class CheckLoop {
     return {
       full: () => this.prompt(listing, turnLine, docLine),
       files, preparation, listing, turnLine, docLine,
-      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook)}\n\n${toolLoopRules(kit.rules)}`,
-      native: CHECK_NATIVE,
-      specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook),
+      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook, memory)}\n\n${toolLoopRules(kit.rules)}`,
+      native: nativeCheckTools(memory),
+      specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook, memory),
       keys: CHECK_KEYS,
       shape: CHECK_SHAPE,
       unusable: (text, reply) => this.unusable(text, reply ?? null),
@@ -243,7 +258,8 @@ class CheckLoop {
     const pending = this.run.whole.filter((doc) => !this.attached.some((sent) => sameDoc(sent, doc)));
     const given = [...this.attached, ...pending];
     const named = docsUnusable(given, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
-    return named(this.run.textForIdCheck(text, CHECK_KEYS, prepared)) || this.namesStrangeItem(text);
+    const checkedText = this.run.textForIdCheck(text, CHECK_KEYS, prepared, !!this.memoryTool);
+    return named(checkedText) || this.namesStrangeItem(checkedText);
   }
 
   private namesStrangeItem(text: string): string | false {
@@ -267,8 +283,9 @@ class CheckLoop {
   }
 
   /** the tool the model asked for, used; what it found, for the next turn */
-  private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+  private async useTool(tool: string, reply: Record<string, unknown>): Promise<CallOutput> {
     const { run, tree, limits } = this;
+    if (tool === memoryToolSpec.name && this.memoryTool) return runMemoryCommand(this.memoryTool, reply);
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
       const path = modelStrings(reply, 'folder', 'path').join(' ');
@@ -283,9 +300,8 @@ class CheckLoop {
       const names = listOf(reply.docs).map(String);
       return readAgentDocuments(run, names, limits.width, reply, (doc) => this.unread.add(doc.rec.docId));
     }
-    return run.refuse(
-      `There is no tool:\n${asData(tool)}\nUse "open_folder", "find" or "read", or answer.`,
-    );
+    const tools = this.memoryTool ? '"open_folder", "find", "read" or "memory"' : '"open_folder", "find" or "read"';
+    return run.refuse(`There is no tool:\n${asData(tool)}\nUse ${tools}, or answer.`);
   }
 
   /** the items as the model answered them: each in this batch once, its places kept only where a document stands */

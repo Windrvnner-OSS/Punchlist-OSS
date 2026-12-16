@@ -1,3 +1,5 @@
+import type { MemoryChange } from './index';
+
 /** An unread data-room folder identified by its saved deal root and relative location. */
 export interface UnreadFolder {
   id: string;
@@ -33,4 +35,6 @@ export interface CheckSummary {
    * while there are any the check is not complete
    */
   unread?: UnreadFolder[];
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
 }

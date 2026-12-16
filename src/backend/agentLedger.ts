@@ -6,6 +6,7 @@ export type Entry = {
   readonly text: string;
   readonly chars: number;
   readonly pinned: boolean;
+  readonly isError?: boolean;
   readonly rerun: () => void;
   /** the call's position in the turn's reply, when the turn had several calls */
   readonly callAt?: number;
@@ -23,8 +24,11 @@ export class RunLedger {
     return this.results;
   }
 
-  add(call: string, text: string, rerun = () => {}, pinned = false, callAt?: number, failed = false): Entry {
-    const entry = { call, text, chars: text.length, rerun, pinned, callAt, ...(failed ? { failed } : {}) };
+  add(
+    call: string, text: string, rerun = () => {}, pinned = false, callAt?: number, failed = false, isError = false,
+  ): Entry {
+    const entry = { call, text, chars: text.length, rerun, pinned, callAt,
+      ...(failed ? { failed } : {}), ...(isError ? { isError } : {}) };
     this.results.push(entry);
     return entry;
   }
@@ -60,4 +64,5 @@ const ARGUMENTS = new Map<string, string[]>([
   ['brief', ['page']],
   ['open_folder', ['folder']],
   ['find', ['query', 'page']],
+  ['memory', ['command', 'path', 'old_path', 'new_path']],
 ]);

@@ -58,8 +58,11 @@ export const NOT_STARTED_TOOL = 'The person stopped the research before this too
 
 /** a call's result: `at` is the call's position among the turn's calls */
 export type CallResult = {
-  call: Call; text: string; declined: boolean; failed: boolean; rerun?: () => void; at: number;
+  call: Call; text: string; declined: boolean; failed: boolean; isError?: boolean; rerun?: () => void; at: number;
 };
+
+/** A tool may return an error flag from its own command handler without throwing. */
+export type CallOutput = string | { text: string; isError?: boolean };
 
 /** the tool a call names, as the loops dispatch it */
 export const toolOf = (call: Call): string => String(call.tool).trim().toLowerCase();
@@ -116,6 +119,16 @@ function listProblem(list: unknown[]): string | false {
 const endsRun = (error: unknown): boolean => unreachable(error) || isDocumentAccessFailure(error)
   || isChecklistRefusal(error) || isStopCut(error) || error instanceof UnreadQaLog;
 
+/** Calls that share state start only after the preceding call has finished. */
+export async function runCallsInOrder<T>(
+  calls: readonly T[], use: (call: T) => Promise<void>, keepGoing = () => true,
+): Promise<void> {
+  for (const call of calls) {
+    if (!keepGoing()) break;
+    await use(call);
+  }
+}
+
 /**
  * Run the calls of one turn and give their results in call order. Calls start in call order; the calls named in
  * `oneAtATime` (they write shared run state) are one part of the pool and run one after another, the rest side by side.
@@ -124,7 +137,7 @@ const endsRun = (error: unknown): boolean => unreachable(error) || isDocumentAcc
  * or the error is thrown, so a run that ends on one call's error still records what its siblings found.
  */
 export async function runCalls(
-  run: AgentRun, calls: Call[], use: (call: Call, at: number) => Promise<string>, oneAtATime: ReadonlySet<string>,
+  run: AgentRun, calls: Call[], use: (call: Call, at: number) => Promise<CallOutput>, oneAtATime: ReadonlySet<string>,
   settle: (done: CallResult[]) => void = () => undefined,
 ): Promise<CallResult[]> {
   const results: CallResult[] = [];
@@ -135,20 +148,20 @@ export async function runCalls(
     const scope = new CallScope(turn);
     scope.room = rooms[at];
     const call = calls[at];
-    const text = await inCallScope(scope, () => textOfCall(run, scope, () => use(call, at))).catch((error: unknown) => {
-      fatal.push({ at, error });
-      throw error;
-    });
-    results[at] = { call, text, declined: scope.declined, failed: scope.failed, rerun: scope.rerun, at };
+    const output = await inCallScope(scope, () => outputOfCall(run, scope, () => use(call, at)))
+      .catch((error: unknown) => {
+        fatal.push({ at, error });
+        throw error;
+      });
+    const result = typeof output === 'string' ? { text: output } : output;
+    results[at] = { call, ...result, declined: scope.declined, failed: scope.failed, rerun: scope.rerun, at };
   };
   let pulled: unknown;
-  await pullParts(partsOf(calls, oneAtATime), async (part) => {
-    // a serial part starts no further call once a run-level error has ended the run
-    for (const at of part) if (!fatal.length) await runOne(at);
-  }).catch((error: unknown) => {
-    if (!fatal.length) throw error;
-    pulled = error;
-  });
+  await pullParts(partsOf(calls, oneAtATime), (part) => runCallsInOrder(part, runOne, () => !fatal.length))
+    .catch((error: unknown) => {
+      if (!fatal.length) throw error;
+      pulled = error;
+    });
   if (fatal.length) {
     settle(results.filter(Boolean));
     throw firstInCallOrder(fatal, pulled);
@@ -178,7 +191,7 @@ function partsOf(calls: Call[], oneAtATime: ReadonlySet<string>): number[][] {
 }
 
 /** a call's own failure is its result: the provider's exact text kept, noted, and counted as declined (decision) */
-async function textOfCall(run: AgentRun, scope: CallScope, use: () => Promise<string>): Promise<string> {
+async function outputOfCall(run: AgentRun, scope: CallScope, use: () => Promise<CallOutput>): Promise<CallOutput> {
   if (run.progress.stopped || run.progress.toolStop.signal.aborted) return NOT_STARTED_TOOL;
   try {
     return await inToolScope(run, use);
@@ -244,15 +257,15 @@ export const NOT_USED =
 
 /** a call of the turn with its result, at its position in the reply; the answer beside calls is one of them */
 export type Settled = {
-  tool: string; call: Call; text: string; declined: boolean; failed: boolean; rerun?: () => void; at: number;
-};
+  tool: string;
+} & CallResult;
 
 /**
  * Run the calls of a turn (`runCalls`) and hand `settle` every result in the reply's order, the answer beside the
  * calls (if any) at its own position with `NOT_USED`. `use` is given each call's tool name and the call.
  */
 export async function runTurn(
-  run: AgentRun, turn: TurnCalls, use: (tool: string, call: Call) => Promise<string>,
+  run: AgentRun, turn: TurnCalls, use: (tool: string, call: Call) => Promise<CallOutput>,
   oneAtATime: ReadonlySet<string>, settle: (items: Settled[]) => void,
 ): Promise<void> {
   const inReplyOrder = (done: CallResult[]): Settled[] => {
@@ -271,10 +284,10 @@ export async function runTurn(
 export function recordCalls(
   run: AgentRun, failures: ToolFailures, items: Settled[], pinned: (tool: string) => boolean = () => false,
 ): void {
-  for (const { tool, call, text, declined, failed, rerun, at } of items) {
+  for (const { tool, call, text, declined, failed, isError, rerun, at } of items) {
     const again = declined && failures.refused(tool, call);
     const told = again ? `${text}\n${FAILED_TWICE}` : text;
-    run.addToolResult(toolCall(tool, call), told, pinned(tool), { callAt: at, rerun, failed });
+    run.addToolResult(toolCall(tool, call), told, pinned(tool), { callAt: at, rerun, failed, isError });
   }
 }
 
@@ -289,4 +302,11 @@ export function withoutListedHandles(call: unknown, shown: ReadonlySet<string>):
   if (!isObject(call)) return call;
   if (call.name === 'read' && isObject(call.args)) return { ...call, args: withoutListedReads(call.args, shown) };
   return call.tool === 'read' ? withoutListedReads(call, shown) : call;
+}
+
+/** Memory commands carry file data that can quote references from earlier runs. */
+export function withoutMemoryArguments(call: unknown): unknown {
+  if (!isObject(call)) return call;
+  if (call.name === 'memory' && isObject(call.args)) return { ...call, args: {} };
+  return typeof call.tool === 'string' && toolOf(call) === 'memory' ? { tool: 'memory' } : call;
 }

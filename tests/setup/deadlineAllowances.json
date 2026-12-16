@@ -423,8 +423,8 @@
     {
       "kind": "test",
       "timeout": 10000,
-      "count": 2,
-      "processReason": "Took 1.61 / 1.58 s alone and 2.19 / 2.09 s under suite load."
+      "count": 3,
+      "processReason": "Took 1.61 / 1.58 s alone and 2.19 / 2.09 s under suite load; the 2,000-item spend-cap test takes 2.3 s alone and up to 5 s under load, as each batch stages the memory directory."
     }
   ],
   "tests/backend/checkSeveralCallsScale.test.ts": [
@@ -1135,6 +1135,13 @@
       "timeout": 120000,
       "count": 1,
       "processReason": "28 s alone; over 60 s in a loaded CI shard (unit 9 run, 74 s file); main kept 900 s."
+    }
+  ],
+  "tests/host/firstPassMemory.test.ts": [
+    {
+      "kind": "test",
+      "timeout": "processTimeout",
+      "count": 1
     }
   ]
 }

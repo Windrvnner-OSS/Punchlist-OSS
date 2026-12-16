@@ -181,11 +181,13 @@ it.each(['draft', 'memo'] as const)('%s skips a document deleted after the searc
     if (call.files.length) used.push(call.files.map(({ name }) => name.split('__')[1]));
     return JSON.stringify(kind === 'draft' ? { status: 'none' } : { paragraphs: ['The contract is in the room.'] });
   });
+  const converse = svc.converse;
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
+  svc.converse = converse;
   if (kind === 'draft') {
     val(await ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What is the scope of the contract?' }));
   } else {
@@ -387,6 +389,7 @@ it('settles a checklist item only on the source still present when the reply arr
     const items = isAgentAsk(call) ? recordsIn(call.prompt).filter(({ tag }) => tag === 'c1') : itemsIn(call);
     return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where })) });
   });
+  const converse = svc.converse;
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper, shared } = pc(root, 'office', svc);
   const repo = memRepo();
@@ -398,6 +401,7 @@ it('settles a checklist item only on the source still present when the reply arr
   const ai = nodeAi({
     docs: evidence, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} },
   });
+  svc.converse = converse;
   val(await ai.firstPass('d1'));
   const [item] = val(await ai.checklist('d1'));
   expect(item.result, JSON.stringify(item)).toBe('satisfied');

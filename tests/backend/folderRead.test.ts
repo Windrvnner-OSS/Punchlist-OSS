@@ -444,7 +444,7 @@ describe('reading a whole folder from the chat', () => {
       return was(i)
     }
     expectOk(await t.ai.answer(ask('Review the permits folder')), toolCalls);
-    const toolNames = ['search', 'read', 'folder', 'brief', 'add_questions', 'answer']
+    const toolNames = ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer']
     expect(seen[0].tools!.map((x) => x.name), toolCalls).toEqual(toolNames)
     expect(seen[0].tools!.find((x) => x.name === 'read')!.description).toContain('up to 12 documents');
     expect(t.batches.length, toolCalls).toBe(1);
@@ -579,7 +579,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   }, 12_000);
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
-    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_200, searchFirst: true });
+    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_400, searchFirst: true });
     expectOk(await s.ai.answer(ask('Review the permits folder')));
     const { full, places, over } = handed(s.turns[2].prompt);
     expect(full).toBe(0);

@@ -2,6 +2,8 @@
 // The cloud Claude connector uses one request budget for busy replies and drops (#1110).
 import { describe, it, expect } from 'vitest';
 import { errorText } from '../../src/domain/result';
+import { withMemoryDirectory } from '../../src/backend/memoryDirectory';
+import { runMemoryConversation } from '../../src/backend/memoryLoop';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { verifyBedrockSignature } from './bedrockSignature';
@@ -352,6 +354,56 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     const failed = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
     expect(failed).toMatchObject({ code: 'unreachable' });
     expect(errorText(failed)).toContain('body read failed');
+  });
+});
+
+it.each(['bedrock', 'vertex'] as const)('sends the native memory tool through the %s transport', async (provider) => {
+  const role = { accessKeyId: 'fixture-role', secretAccessKey: 'fixture-secret', sessionToken: 'fixture-session' };
+  const token = provider === 'bedrock' ? JSON.stringify(role) : 'fixture-access';
+  const key = tokenHolder({ token, details: { kind: 'sso' }, waitMs: 0 });
+  const route = provider === 'bedrock' ? { provider, region: 'us-west-2' } as const : { provider };
+  const address = provider === 'bedrock'
+    ? 'https://bedrock-runtime.us-west-2.amazonaws.com'
+    : 'https://us-east5-aiplatform.googleapis.com/v1/projects/fixture/locations/us-east5/publishers/anthropic/models';
+  const model = provider === 'bedrock'
+    ? 'global.anthropic.claude-sonnet-4-5-20250929-v1:0'
+    : 'claude-sonnet-4-5@20250929';
+  const bodies: { anthropic_beta?: string[]; tools: unknown; messages: { role: string; content: unknown }[] }[] = [];
+  const assistantContent = [
+    { type: 'thinking', thinking: '', signature: 'fixture-signature' },
+    {
+      type: 'tool_use', id: 'toolu_memory', name: 'memory',
+      input: { command: 'view', path: '/memories/missing' },
+    },
+  ];
+  const service = cloudClaudeService({
+    route, address, key, models: { ...MODELS, standard: model },
+    fetch: async (url, init) => {
+      const request = new Request(url, init);
+      expect(decodeURIComponent(new URL(request.url).pathname)).toContain(model);
+      expect(request.headers.get('anthropic-beta')).toBeNull();
+      if (provider === 'bedrock') await verifyBedrockSignature(request, role.secretAccessKey);
+      else expect(request.headers.get('authorization')).toBe('Bearer fixture-access');
+      bodies.push(await request.json());
+      return Response.json(bodies.length === 1
+        ? { content: assistantContent, stop_reason: 'tool_use' }
+        : { content: [{ type: 'text', text: 'Final answer.' }], stop_reason: 'end_turn' });
+    },
+  });
+  const { result } = await withMemoryDirectory([], (tool) => runMemoryConversation({
+    service, model: 'standard', prompt: 'Look in memory.', tool,
+  }));
+  expect(result.text).toBe('Final answer.');
+  expect(bodies).toHaveLength(2);
+  for (const body of bodies) {
+    expect(body.tools).toEqual([{ type: 'memory_20250818', name: 'memory' }]);
+    expect(body.anthropic_beta).toEqual(provider === 'bedrock' ? ['context-management-2025-06-27'] : undefined);
+  }
+  expect(bodies[1].messages.at(-2)).toEqual({ role: 'assistant', content: assistantContent });
+  expect(bodies[1].messages.at(-1)).toEqual({
+    role: 'user', content: [{
+      type: 'tool_result', tool_use_id: 'toolu_memory', is_error: true, content: expect.stringContaining('missing'),
+    }],
   });
 });
 

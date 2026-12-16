@@ -7,19 +7,23 @@
  */
 import { citedFromModel } from '../../domain/cite';
 import { type Cited, cited, CitedValue, plainCited, sameCited } from '../../domain/citedValue';
+import type { State } from '../state';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
 import { define, type AuditDraft, type Plan, type PlanCtx } from '../command';
-import { Draft, Question, QuestionId, DealId, Source, wordingHash, localYmd, Finding } from '../../domain/model';
+import {
+  Draft, Question, QuestionId, DealId, Source, wordingHash, localYmd, Finding, type Deal, type Operation,
+} from '../../domain/model';
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
-import { errorText, failureText, ok, fail, notFound, rejected } from '../../domain/result';
+import { errorText, failureText, ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
 import { noted } from '../../ports/errorNotes';
 import { cutByStop } from '../../backend/stopped';
-import type { DraftReply, Services } from '../../ports';
+import type { DraftReply, MemoryChange, Services } from '../../ports';
+import { ApplyAgentMemory, applyMemoryChanges, memoryChangesInput } from './dealMemory';
 
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
 
@@ -47,10 +51,21 @@ export function unsavedDraftWhy(services: Services, reply: { cmd: { name: string
  * nothing is logged, and the question shows the draft as ended with the stop's reason, so the next draft all asks for
  * it again.
  */
-const endedByStop = (input: { dealId: string; questionId: string; requestOpId: string }, reason: unknown) => {
+function endedByStop(
+  input: { dealId: string; questionId: string; requestOpId: string; batchId?: string },
+  reason: unknown, memory: DraftMemory,
+) {
   const error = `${DRAFT_ENDED}: ${errorText(reason)}`;
-  return { command: 'ApplyDraft', input: { ...input, result: { status: 'failed' as const, error } } };
-};
+  return { command: 'ApplyDraft', input: { ...input, result: { status: 'failed' as const, error, ...memory } } };
+}
+
+type DraftMemory = { memory?: MemoryChange[]; memoryNotes?: string[] };
+
+function unfinishedDraftMemory(memory: DraftMemory | undefined): DraftMemory {
+  if (!memory?.memory?.length && !memory?.memoryNotes?.length) return {};
+  const note = 'The draft did not finish. Accepted memory changes were kept.';
+  return { ...memory, memoryNotes: [...memory.memoryNotes ?? [], note] };
+}
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
 
@@ -79,6 +94,7 @@ export const RequestDraft = define({
   // question with no response only; one saved while it waited is left alone
   input: Target.extend({
     empty: z.boolean().optional().describe('True when asked for by Draft all, for a question with no response only'),
+    batchId: z.string().optional().describe('The Draft all run that requested this draft'),
   }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
@@ -95,7 +111,7 @@ export const RequestDraft = define({
       ...(earlier ? { earlier } : {}),
     };
     const next: Question = { ...q, draft, updatedAt: ctx.at };
-    const { dealId, questionId } = input;
+    const { dealId, questionId, batchId } = input;
     const text = q.text;
     const requestOpId = ctx.opId;
     return ok({
@@ -104,12 +120,16 @@ export const RequestDraft = define({
       audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
+        const target = { dealId, questionId, requestOpId, batchId };
+        const memory = r.ok ? {} : unfinishedDraftMemory(r.error.agentMemory);
         const stop = cutByStop(r);
-        if (stop) return endedByStop({ dealId, questionId, requestOpId }, stop.reason);
+        if (stop) return endedByStop(target, stop.reason, memory);
         const cause = r.ok ? null : failureText(r.error);
         const logUnwritten = cause ? logDraftFailure(services, questionId, cause) : '';
-        const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) + logUnwritten };
-        return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result } };
+        const result = r.ok ? r.value : {
+          status: 'failed' as const, error: failureText(r.error) + logUnwritten, ...memory,
+        };
+        return { command: 'ApplyDraft', input: { ...target, result } };
       },
     });
   },
@@ -123,34 +143,39 @@ export function composeDraftText(reply: DraftReply): Cited {
   return cited([reply.quotation + '\n\n', ...pieces]);
 }
 
+const DraftMemoryInput = z.object({
+  memory: memoryChangesInput.optional(),
+  memoryNotes: z.array(z.string()).optional().describe('Notes from opening and updating deal memory'),
+});
+
 export const ApplyDraft = define({
   name: 'ApplyDraft',
   description: 'Write the model\'s draft response beside a question, unless the request has been superseded',
   confirms: false,
   input: Target.extend({
     requestOpId: z.string().describe('The operation that asked for the draft'),
+    batchId: z.string().optional().describe('The Draft all run that requested this draft'),
     result: z.union([
       z.object({
         status: z.enum(['found', 'none']).describe('Whether the documents answered the question'),
         text: z.string().describe('The fitted model response'),
         quotation: z.string().optional().describe('Literal quotations from earlier responses'),
         sources: z.array(Source).describe('The documents the draft cites'),
-      }),
+      }).extend(DraftMemoryInput.shape),
       z.object({
         status: z.literal('failed').describe('The draft could not be made'),
         error: z.string().optional().describe('Why it failed'),
-      }),
+      }).extend(DraftMemoryInput.shape),
     ]).describe('The model\'s reply'),
   }),
-  targets: (_s, i) => [i.questionId],
+  targets: (_s, i) => i.result.memory?.length ? [i.questionId, i.dealId] : [i.questionId],
   plan(state, input, ctx) {
+    const memory = planDraftMemory(state, input, ctx);
+    if (!memory.ok) return memory;
     const q = liveQuestion(state, input);
-    if (!q) return ok({ upserts: [], audit: [] });                       // question gone: nothing to apply
-    if (!q.draft || q.draft.opId !== input.requestOpId) return ok({ upserts: [], audit: [] }); // superseded request
+    if (!q?.draft || q.draft.opId !== input.requestOpId) return memory;
     // A late failure cannot downgrade a written reply. A failed request can still receive its reply.
-    if (q.draft.status === 'found' || (q.draft.status === 'none' && input.result.status !== 'failed')) {
-      return ok({ upserts: [], audit: [] });
-    }
+    if (q.draft.status === 'found' || (q.draft.status === 'none' && input.result.status !== 'failed')) return memory;
     const r = input.result;
     // a draft longer than one cell holds is a failed draft, to try again: it is never cut
     const text = r.status === 'failed' ? '' : composeDraftText(r);
@@ -160,9 +185,12 @@ export const ApplyDraft = define({
       ? { ...q.draft, status: 'failed' as const, error: r.status === 'failed' ? r.error : TOO_LONG }
       : { status: r.status, text, sources: r.sources, forWording, opId, ...(earlier ? { earlier } : {}) };
     return ok({
+      ...memory.value,
       dealId: q.dealId,
-      upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }],
-      audit: [],
+      upserts: [
+        ...memory.value.upserts,
+        { kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev },
+      ],
       ...(tooLong ? { effect: async (services: Services) => {
         logDraftFailure(services, q.id, TOO_LONG);
         return null;
@@ -170,6 +198,88 @@ export const ApplyDraft = define({
     });
   },
 });
+
+type DraftResultInput = z.output<typeof ApplyDraft.input>;
+
+function planDraftMemory(state: State, input: DraftResultInput, ctx: PlanCtx): Result<Plan> {
+  const { dealId, batchId, requestOpId, result } = input;
+  if (!result.memory?.length || !state.deals[dealId]) return ok({ upserts: [], audit: [] });
+  const replies = completedDraftReplies(state);
+  if (replies.some(({ input }) => input.requestOpId === requestOpId && input.result.memory?.length)) {
+    return ok({ upserts: [], audit: [] });
+  }
+  const planned = ApplyAgentMemory.plan(state, { dealId, changes: result.memory }, ctx);
+  if (!planned.ok || !planned.value.inverse) return planned;
+  const plan = { ...planned.value, undoRecords: [dealId] };
+  const { inverse } = planned.value;
+  if (!batchId) return ok(plan);
+  const earlier = replies.filter(({ op, input }) => op.inverse && input.batchId === batchId)
+    .sort((left, right) => draftMemoryRev(left.op, dealId) - draftMemoryRev(right.op, dealId));
+  return ok({ ...plan, inverse: batchMemoryUndo(earlier, state.deals[dealId], inverse), message: undefined });
+}
+
+function completedDraftReplies(state: State) {
+  return Object.values(state.ops).flatMap((op) => op.state === 'succeeded' && op.command === 'ApplyDraft'
+    ? [{ op, input: op.input as DraftResultInput }] : []);
+}
+
+/** Keep memory receipts during a batch and keep its current Undo available after completion. */
+export function keepDraftMemoryReceipt(state: State, op: Operation, activeBatches: ReadonlySet<string>) {
+  if (op.command !== 'ApplyDraft' || op.state !== 'succeeded') return false;
+  const { batchId, dealId, result } = op.input as DraftResultInput;
+  if (!batchId || (!result.memory?.length && !result.memoryNotes?.length)) return false;
+  return activeBatches.has(batchId) || (!!op.inverse && draftMemoryRev(op, dealId) === state.deals[dealId]?.rev);
+}
+
+function draftMemoryRev(op: Operation, dealId: string) {
+  return op.resultRevs?.[dealId] ?? 0;
+}
+
+/** ApplyDraft commits each answer with its memory; the latest batch receipt takes back the batch's changes. */
+function batchMemoryUndo(
+  earlier: ReturnType<typeof completedDraftReplies>, deal: Deal, inverse: NonNullable<Plan['inverse']>,
+) {
+  const previous = earlier.at(-1)?.op;
+  const baseline = (previous?.inverse?.input as { memory?: Deal['memory'] } | undefined)?.memory;
+  if (!previous || !baseline) return inverse;
+  const snapshot = inverse.input as { memory: Deal['memory'] };
+  const memory = draftMemoryRev(previous, deal.id) === deal.rev
+    ? baseline : restoreBatchTopics(deal.memory, baseline, earlier);
+  return { ...inverse, input: { ...snapshot, memory } };
+}
+
+/** A topic edited after the batch last wrote it belongs to the person when Undo restores the rest. */
+function restoreBatchTopics(
+  current: Deal['memory'], baseline: Deal['memory'], earlier: ReturnType<typeof completedDraftReplies>,
+) {
+  const last = new Map<string, string | null>();
+  for (const { input } of earlier) {
+    for (const { topic, text } of input.result.memory ?? []) last.set(topic, text);
+  }
+  const now = new Map(current.map(({ topic, text }) => [topic, text]));
+  const before = new Map(baseline.map(({ topic, text }) => [topic, text]));
+  const restore = [...last].flatMap(([topic, text]) => (now.get(topic) ?? null) === text
+    ? [{ topic, text: before.get(topic) ?? null }] : []);
+  return applyMemoryChanges(current, restore);
+}
+
+export function draftMemoryReceipt(state: State, key: { requestOpId: string } | { batchId: string }) {
+  const topics = new Set<string>();
+  const notes = new Set<string>();
+  let latest: { id: string; rev: number } | undefined;
+  for (const { op, input } of completedDraftReplies(state)) {
+    if ('batchId' in key ? input.batchId !== key.batchId : input.requestOpId !== key.requestOpId) continue;
+    for (const { topic } of input.result.memory ?? []) topics.add(topic);
+    for (const note of input.result.memoryNotes ?? []) notes.add(note);
+    const rev = draftMemoryRev(op, input.dealId);
+    if (op.inverse && rev > (latest?.rev ?? 0)) latest = { id: op.id, rev };
+  }
+  return {
+    ...(topics.size ? { memoryTopics: [...topics] } : {}),
+    ...(notes.size ? { memoryNotes: [...notes] } : {}),
+    ...(latest ? { undoOpId: latest.id } : {}),
+  };
+}
 
 /**
  * Drafts left pending by a session that ended before the answer came back are retryable, not stuck. The store passes

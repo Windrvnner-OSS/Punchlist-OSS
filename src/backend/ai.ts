@@ -232,7 +232,9 @@ import {
 import type { AiRuns } from '../ports/aiRuns';
 import type { ModelGate } from './modelGate';
 import { reviewedCall, traceModelOperation } from './callTrace';
-import { checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
+import {
+  checkText, findDocuments, FIND_FOR, type BatchResult, type CheckMemoryResult,
+} from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { dealOverlap, type DealOverlap } from './dealOverlap';
 import { treeKit } from './agentTreeKit';
@@ -246,6 +248,10 @@ import {
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
+import {
+  acceptReadMemory, aiMemoryTopics, checkRoundMemory, memoryReads, type BackgroundMemoryWriter, type CheckMemoryWaiter,
+} from './aiMemory';
+import { type DocumentMemoryRun, withMemoryInstructions } from './documentMemoryRun';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
@@ -353,6 +359,8 @@ export interface AiDocs extends EvidenceDocuments {
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 export interface AiOptions {
+  /** Send agent memory from work with no foreground command to the host's Store. */
+  applyBackgroundMemory?: BackgroundMemoryWriter;
   /** where a failure that was met and carried on from is kept */
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there */
@@ -527,6 +535,7 @@ export interface CheckLine extends RLine, MemoLine {
   /** Work this PC has taken on. The claim lapses at `until` unless renewed. */
   claim?: Claim;
   release?: { keys: string[]; pc: string };
+  agentMemory?: CheckMemoryResult;
   /** A mark that waits for a person to choose between a finding's versions. */
   owed?: Owed;
   /** A mark owed earlier was written or is no longer needed. */
@@ -745,6 +754,7 @@ export function nodeAi(o: AiOptions) {
     & {
       kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why; first?: string;
       preparation?: Preparation;
+      memory?: DocumentMemoryRun;
       captureChecklistDispatch?: () => void;
     };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
@@ -837,11 +847,12 @@ export function nodeAi(o: AiOptions) {
   }
   type CompleteRead = {
     raw: string; cut: boolean; got: Record<string, unknown> | null; unusable: boolean | string;
+    acceptMemory?: () => void;
   };
   const unreadComplete = (raw: string): CompleteRead => ({ raw, cut: false, got: null, unusable: false });
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = traceCompletion(async (
-    { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
+    { kind, split: _split, unusable, first, why, captureChecklistDispatch, memory, ...input }: Ask,
     keys: string[] = [], replyKind = kind,
   ): Promise<CompleteRead> => {
     const b = kind === 'describe' || kind === 'family' ? undefined : budget.getStore();
@@ -849,26 +860,33 @@ export function nodeAi(o: AiOptions) {
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
     const tries = reasonedTries(first);
     let fence: string | false = false;
+    let acceptMemory: (() => void) | undefined;
     const result = await retried(async () => {
       const prepared = await requestWithPresentSources(input);
       requireRunningChecklist();
       spend(b);
-      const asked = withDataRule(tries.prompted(prepared));
+      const asked = withDataRule(tries.prompted(memory ? withMemoryInstructions(prepared) : prepared));
       let sentChars: number | undefined;
       let reply = '';
       let use: TokenUse | undefined;
+      acceptMemory = undefined;
       try {
         captureChecklistDispatch?.();
-        reply = await o.service.complete(
-          asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
-        );
-        modelAnswers++;
+        if (memory) {
+          const attempt = await memoryReader.sendMemoryRead(kind, asked, memory);
+          ({ text: reply, accept: acceptMemory } = attempt);
+        } else {
+          reply = await o.service.complete(
+            asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
+          );
+          modelAnswers++;
+        }
         return unreadComplete(String(reply ?? ''));
       } catch (error) {
         reply = cutOffFenceText(error, asked.model, kind, 'cut-off reply');
         return unreadComplete(reply);
       } finally {
-        count(kind, asked, String(reply ?? ''), use, sentChars);
+        if (!memory) count(kind, asked, String(reply ?? ''), use, sentChars);
       }
     }, async (attempt) => {
       const text = attempt.raw;
@@ -887,7 +905,7 @@ export function nodeAi(o: AiOptions) {
       if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);
       return refused;
     });
-    if (!fence) return result;
+    if (!fence) return acceptReadMemory(result, acceptMemory);
     // The retry log holds the raw reply. JSON readers still get to recover with another model or keep earlier text.
     const error = rejectedReply(input.model, undefined, tries.reason, 'It echoed a document fence code.');
     if (!why) throw error;
@@ -1132,7 +1150,9 @@ export function nodeAi(o: AiOptions) {
       keptUnread(input, raw);   // the reply that needed repair, though its repair was cut off
       throw cutReply(cutOff('The repaired reply stopped before its end', fixed.raw), keys);
     }
-    return readRepaired<T>(input, keys, raw, fixed, why);
+    const repaired = await readRepaired<T>(input, keys, raw, fixed, why);
+    if (repaired !== null) read.acceptMemory?.();
+    return repaired;
   });
   /** what repair gave for a reply that is not JSON, or null (with `why`) when the repair call itself failed */
   async function repairedReply(
@@ -1226,6 +1246,8 @@ export function nodeAi(o: AiOptions) {
     ? `${reply.text}\n${checkedText(reply)}`
     : reply.text;
   const conversationFenceReason = (reply: Conversed) => fenceCodeReason(conversationReply(reply));
+  const memoryReader = memoryReads(o.service, o.turns, count, () => { modelAnswers++; },
+    conversationReply, conversationFenceReason);
 
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
   async function refuseUnusable(
@@ -1959,8 +1981,11 @@ export function nodeAi(o: AiOptions) {
   async function findFor(dealId: string, request: string): Promise<string[]> {
     if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
     const model = (await models()).fast;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
-    return findDocuments(run, { id: 'read', text: request }, FIND_FOR);
+    const agent = checkMemory.checkAgentWithMemory(checkAgent(agentKit, agentOpts), dealId, undefined);
+    const run = { agent, model, dealId, kept: keptCheck(dealId) };
+    return findDocuments(run, { id: 'read', text: request }, {
+      lead: FIND_FOR, memory: (result) => checkMemory.completeDocumentMemory(dealId, result),
+    });
   }
   /** a second round's agent that failed adds nothing: the first answer stands; an unreachable service still throws */
   function sameUnlessUnreachable(e: unknown): string[] {
@@ -2012,6 +2037,7 @@ export function nodeAi(o: AiOptions) {
     confirm: o.docs.confirmPresent, missing: missingSource,
   });
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
+  const memoryTopicsReader = aiMemoryTopics(loadDealContext);
   /**
    * The other deals that hold some of this deal's documents: the same files, by content, in another deal's data room
    * (see `dealOverlap`; `limits.dealOverlap*` set when it is raised). Worked out again only when this deal's documents
@@ -2061,6 +2087,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
+    memoryTopics: memoryTopicsReader.memoryTopics,
     explicitEvidence: (dealId, ids) => explicitChatDocuments(o.docs, dealId, ids),
     inputLimit: inLimit,
     models,
@@ -2207,11 +2234,11 @@ export function nodeAi(o: AiOptions) {
     asking: ReadAsking, source: Pick<Ask, 'files' | 'preparation'>, prompt: string, unusable: Unusable,
     sent: Sent[], { keys, shape, ranges }: RangeReply,
   ): Promise<Record<string, unknown> | null> {
-    const { kind, again, shared } = asking;
+    const { kind, again, shared, memory } = asking;
     const system = readSystem(kind, RULES, ADVISOR_RULE, again?.cited);
     const input = { kind, model: asking.using, system,
       ...source, prompt, unusable,
-      why: asking.why, ...(shared ? { shared } : {}) };
+      why: asking.why, memory, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const { citations, complete } = searchCitationChecks(fitConfirmed, sent, asking.deals.length > 1);
       return askSentBack(input, keys, () => true, '', shape, citations, complete);
@@ -2282,8 +2309,9 @@ export function nodeAi(o: AiOptions) {
   async function read(
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
     shape: string, again?: ReadAgain,
-    { page, shared, comparisonNotices, required }: {
+    { page, shared, comparisonNotices, required, memory }: {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
+      memory?: DocumentMemoryRun;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: OriginalReply }>> {
     const ranges = documentRanges(kind, deals, prepareWorkbook);
@@ -2291,7 +2319,7 @@ export function nodeAi(o: AiOptions) {
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared,
-      comparisonNotices, required, using: model, ranges: !!ranges,
+      comparisonNotices, required, memory, using: model, ranges: !!ranges,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     return readDocumentRounds({
@@ -2477,7 +2505,7 @@ export function nodeAi(o: AiOptions) {
   const guards = new Map<string, () => Promise<void>>();
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
-    const settles = line.item || line.looked || line.verified || line.sample || line.skipped;
+    const settles = line.item || line.looked || line.verified || line.sample || line.skipped || line.agentMemory;
     if (!unguarded && settles) await guards.get(dealId)?.();
     if (!seen.has(dealId)) await lines(dealId);
     const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);
@@ -2486,6 +2514,7 @@ export function nodeAi(o: AiOptions) {
     else held.set(name, (held.get(name) ?? '') + text);
     return at;
   }
+  const checkMemory = checkRoundMemory(lines, say, o.applyBackgroundMemory);
   /**
    * Work another PC has claimed on a deal and not yet released, as of now: its name, by key. Claims are read from the
    * deal's shared check log; each PC's own lines are in its own order, so the latest claim or release of each PC counts.
@@ -2767,14 +2796,15 @@ export function nodeAi(o: AiOptions) {
   }
   /** When no document bears on the question, earlier responses can still support a draft. */
   async function draftFromEarlier(
-    model: string, ask: string, shape: string, again: ReturnType<typeof draftCheck>, shared?: string,
+    model: string, ask: string, shape: string, again: ReturnType<typeof draftCheck>,
+    context: { shared: string | undefined; memory: DocumentMemoryRun },
   ) {
     const prompt = `No document in the data room was found to bear on this.\n\n${ask}\n\nReply as JSON: ${shape}`;
     try {
       const keys = ['status', 'text', 'reused'];
       const why: Why = {};
       const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable, why,
-        ...(shared ? { shared } : {}) };
+        ...context };
       let reply = await askJson(input, keys, shape);
       if (reply && !(await again.usable(reply))) {
         const correction = await readCorrection(prompt, reply, again);
@@ -2787,7 +2817,8 @@ export function nodeAi(o: AiOptions) {
   }
 
   async function readDraft(
-    dealId: string, question: string, earlier: Alike[], models: { standard: string; thorough: string }, parties: string,
+    dealId: string, question: string, earlier: Alike[], models: { standard: string; thorough: string },
+    parties: string, memory: DocumentMemoryRun,
   ) {
     const ask = draftPrompt(question, priorResponses(earlier), earlier.length > 0);
     const reused = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
@@ -2795,9 +2826,10 @@ export function nodeAi(o: AiOptions) {
     const shape = `{${fields}${reused}}`;
     const again = draftCheck(earlier, models.thorough, modelTextCells(), completeDraft(fit, mainIn, earlier));
     const shared = sharedParties(parties);
-    const result = await read('draft', [dealId], models.standard, ask, question, {}, shape, again, { shared });
+    const context = { shared, memory };
+    const result = await read('draft', [dealId], models.standard, ask, question, {}, shape, again, context);
     return result.ok && !result.value.sent.length && earlier.length
-      ? draftFromEarlier(models.standard, ask, shape, again, shared)
+      ? draftFromEarlier(models.standard, ask, shape, again, context)
       : result;
   }
 
@@ -2856,15 +2888,15 @@ export function nodeAi(o: AiOptions) {
       ...(input.conversation ? { conversation: input.conversation } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(pasted ? { pasted } : {}),
-      ...(o.service.converse && input.history.length ? { earlier: input.history } : {}),
-      ...(o.service.converse && input.summary ? { summary: input.summary } : {}),
-      ...(o.service.converse && input.asked ? { asked: input.asked } : {}),
+      ...(agentKit.talk && input.history.length ? { earlier: input.history } : {}),
+      ...(agentKit.talk && input.summary ? { summary: input.summary } : {}),
+      ...(agentKit.talk && input.asked ? { asked: input.asked } : {}),
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();
   /** a service that keeps conversations is sent the whole earlier chat (`earlier`); one that does not, the last few */
   const lastMessages = (history: ChatAnswer['history']) =>
-    o.service.converse ? '' : answerHistory(history.slice(-control.limits.historyTurns));
+    agentKit.talk ? '' : answerHistory(history.slice(-control.limits.historyTurns));
   const service: Omit<AiService, keyof AiRuns> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
@@ -2873,9 +2905,11 @@ export function nodeAi(o: AiOptions) {
     async answer(input) {
       const { deals, about, must, mustNames } = await chatAnswerContext(input);
       const adding = pastedQuestionsSetup(input, about, !deals.some((id) => o.docs.records(id).length));
+      const { memory, dealListing } = await memoryTopicsReader.chatMemory(input, deals);
+      const context = [adding.about, dealListing].filter(Boolean).join('\n');
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
-        about: adding.about, history: lastMessages(input.history), must, mustNames,
+        about: context, history: lastMessages(input.history), must, mustNames, memory,
         ...chatContinuation(input, adding.pasted),
       });
     },
@@ -2886,15 +2920,17 @@ export function nodeAi(o: AiOptions) {
       const ready = await draftReady(i);
       if (!ready.ok) return ready;
       if (!ready.value) return ok({ status: 'none', text: '', sources: [] });
-      const { earlier, tiers, parties } = ready.value;
-      const r = await readDraft(i.dealId, i.questionText, earlier, tiers, parties);
-      if (!r.ok) return r;
-      // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
-      const reply = r.value.reply;
-      if (draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)) {
-        return notRead('The drafted response was over its length target, even after being asked again.');
-      }
-      return ok(await draftedResponse(fitConfirmed, mainIn, r.value, earlier));
+      const { earlier, tiers, parties, topics } = ready.value;
+      return memoryReader.withDraftMemory(topics, (memory) => settled(async () => {
+        const read = await readDraft(i.dealId, i.questionText, earlier, tiers, parties, memory);
+        if (!read.ok) return read;
+        // A response still over its target after revision is never kept, cut or whole.
+        const { reply } = read.value;
+        if (draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)) {
+          return notRead('The drafted response was over its length target, even after being asked again.');
+        }
+        return ok(await draftedResponse(fitConfirmed, mainIn, read.value, earlier));
+      }));
     },
     async reassess(i) {
       const f = await record<Pick<Finding, 'title' | 'body' | 'origin' | 'sources'>>('finding', i.findingId);
@@ -3355,27 +3391,44 @@ export function nodeAi(o: AiOptions) {
   /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
   async function readsFor(
     dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
+    recover: (error: unknown) => string[], roundId?: string,
   ): Promise<string[]> {
     const text = `${f.title}. ${plainFindingDetail(f)}`;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
-    return findDocuments(run, { id: f.id, text });
+    const agent = checkMemory.checkAgentWithMemory(checkAgent(agentKit, agentOpts), dealId, roundId);
+    const topics = roundId
+      ? checkMemory.retryTopics(await memoryTopicsReader.memoryTopics(dealId), await lines(dealId), roundId)
+      : undefined;
+    const run = { agent, model, dealId, memory: topics, kept: keptCheck(dealId) };
+    let memory: CheckMemoryResult = {};
+    try {
+      return await findDocuments(run, { id: f.id, text }, {
+        memory: (result) => {
+          memory = result;
+        },
+      });
+    } catch (error) {
+      return recover(error);
+    } finally {
+      await checkMemory.completeDocumentMemory(dealId, memory, roundId);
+    }
   }
   /**
    * `readsFor` for a finding no arrival was named for, once for the fast and the standard look. Empty when the agent
    * could not be run; throws when the service cannot be reached.
    */
-  function findingDocs(dealId: string, round: string, f: Raised, model: string): Promise<string[]> {
-    const key = `${round}/${f.id}`;
+  function findingDocs(dealId: string, round: RoundState | 'heard', f: Raised, model: string): Promise<string[]> {
+    const roundId = round === 'heard' ? undefined : round.def.id;
+    const key = `${roundId ?? 'heard'}/${f.id}`;
     const had = foundFor.get(key);
     if (had) return had;
-    const found = readsFor(dealId, f, model).catch((e: unknown) => {
-      if (unreachable(e) || isDocumentAccessFailure(e)) {
-        foundFor.delete(key);                                                      // a resumed round asks again
-        throw e;
-      }
+    const found = readsFor(dealId, f, model, (e) => {
+      if (unreachable(e) || isDocumentAccessFailure(e)) throw e;
       noted(e, 'searching for finding documents');
       foundFor.delete(key);                                                        // the next look asks the agent again
-      return [] as string[];
+      return [];
+    }, roundId).catch((error) => {
+      foundFor.delete(key);
+      throw error;
     });
     foundFor.set(key, found);
     return found;
@@ -3429,7 +3482,7 @@ export function nodeAi(o: AiOptions) {
       const departed = requireResolvedEvidence(dealId, selected.unresolved, missingSource);
       if (explicit.length && !required.size) return fail({ kind: 'failed', message: departed.join(' ') });
       await confirm();
-      const found = await readsFor(dealId, f, m.fast).catch((error: unknown) => {
+      const found = await readsFor(dealId, f, m.fast, (error) => {
         if (unreachable(error) || isDocumentAccessFailure(error)) throw error;
         keptFailure('finding reassessment documents', f.id, error);
         return [];
@@ -3651,7 +3704,7 @@ export function nodeAi(o: AiOptions) {
       const all = await lines(dealId);
       const { latest, done, known, full } = await outcomes(dealId, all);
       const prior = round ? (await outcomes(dealId, all.filter((line) => line.round !== round.def.id))).latest : latest;
-      return ok({ m, latest, prior, done, known, everChecked: !!full });
+      return ok({ m, latest, prior, done, known, everChecked: !!full, checkLines: all });
     } catch (error) {
       return failure(error, 'The check could not start');
     }
@@ -3677,7 +3730,8 @@ export function nodeAi(o: AiOptions) {
     const recs = o.docs.records(dealId);
     const inputs = await checkInputs(dealId, round);
     if (!inputs.ok) return inputs;
-    const { m, latest, prior, everChecked, known, findingsRows, tombstoneRows } = inputs.value;
+    const { m, latest, prior, everChecked, known, findingsRows, tombstoneRows, checkLines } = inputs.value;
+    const roundTopics = checkMemory.retryTopics(deal.memory, checkLines, round?.def.id);
     let { done } = inputs.value;
     const carried = await carryChecklistResults(dealId, list, latest);
     if (!carried.ok) return carried;
@@ -3834,11 +3888,12 @@ export function nodeAi(o: AiOptions) {
       }));
       const awayByItem = new Map<string, ReadonlySet<string>>();
       const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = traceCheckItems((part, using, earlier) =>
-        checkHandful(part, sentOf(dealId, using), {
-          model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
-          earlier, earlierSent, attempt: options.attempt,
-          priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
-        }, planned, sourceLosses()));
+        checkMemory.withDocumentCheck(dealId, roundTopics, round?.def.id, memoryReader.turns, (memory) =>
+          checkHandful(part, sentOf(dealId, using), {
+            model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
+            earlier, earlierSent, attempt: options.attempt, memory,
+            priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
+          }, planned, sourceLosses())));
       const receipt = options.attempt.onReplyLoss === 'withhold' ? new Map<string, Set<string>>() : undefined;
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         if (receipt) appendChecklistReceipt(receipt, seen.readFor);
@@ -3965,8 +4020,11 @@ export function nodeAi(o: AiOptions) {
      * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
+    const memoryRound = round?.def.id;
     const agentRun = {
-      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, kept: keptCheck(dealId),
+      agent: checkMemory.checkAgentWithMemory(checkAgent(agentKit, agentOpts), dealId, memoryRound),
+      model: m.fast, dealId, kept: keptCheck(dealId),
+      memory: roundTopics,
       ...(rule ? { scope: agentScope(rule) } : {}),
     };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
@@ -4042,8 +4100,10 @@ export function nodeAi(o: AiOptions) {
     const search = async (items: ChecklistItem[], routed?: ReadonlyMap<string, ReadonlySet<string>>) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
       const recovery = routed && snapshotChecklistPlacement(routed, readFor);
-      await askCheckBatches(batches(items), agentRun,
-        (part, out) => place(part, out, recovery), o.gate);
+      await askCheckBatches(batches(items), agentRun, async (part, out) => {
+        await checkMemory.recordCheckMemory(dealId, memoryRound, out);
+        await place(part, out, recovery);
+      }, o.gate);
     };
     const selection = {
       named, baselineIds, standardOwn, requiredPlaceIds, legacyStandardHolds, requiredCheckIds, width, round,
@@ -4180,6 +4240,7 @@ export function nodeAi(o: AiOptions) {
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
       // agent runs go together, up to `limits.modelAtOnce`; each is judged in order (askInOrder.ts, #1996)
       await askCheckBatches(batches(searchable), agentRun, async (part, out) => {
+        await checkMemory.recordCheckMemory(dealId, memoryRound, out);
         for (const it of part) reportGlance(it, out.get(it.id)!, judge, markUnlabeled);
       }, o.gate);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
@@ -4371,7 +4432,10 @@ export function nodeAi(o: AiOptions) {
     const searched = await earlierOn(i.dealId, i.questionText, pool, tiers.value.fast);
     if (!searched.ok) return searched;
     if (!o.docs.records(i.dealId).length && !searched.value.length) return ok(null);
-    return ok({ earlier: searched.value, tiers: tiers.value, parties: context.value?.parties ?? '' });
+    return ok({
+      earlier: searched.value, tiers: tiers.value, parties: context.value?.parties ?? '',
+      topics: context.value?.memory ?? [],
+    });
   }
   /** the model tiers, or the failure that says the service did not answer */
   async function modelsOrFail() {
@@ -4603,8 +4667,10 @@ export function nodeAi(o: AiOptions) {
     async checkAll(
       input: { dealId: string; deep?: boolean; only?: 'left'; items?: string[] },
     ): Promise<Result<CheckSummary>> {
-      if (input.items) return request(input.dealId, 'items', input.items);
-      return request(input.dealId, input.only === 'left' ? 'rest' : input.deep ? 'deep' : 'quick');
+      const { dealId, items, only, deep } = input;
+      const kind = items ? 'items' : only === 'left' ? 'rest' : deep ? 'deep' : 'quick';
+      return checkMemory.withForegroundCheck(dealId, (check) =>
+        settled(() => request(dealId, kind, items, check), thrownCheckFailure));
     },
     /**
      * How far the review of a deal has got, from what is recorded: no model is asked.
@@ -4940,7 +5006,7 @@ export function nodeAi(o: AiOptions) {
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
     if (!f) { await say(dealId, { skipped: { round: R.def.id, key: p.key, why: 'It is no longer on the deal' } }); return; }
     const named = p.also ?? []; let v: Awaited<ReturnType<typeof verify>> = null;
-    const found = named.length ? [] : await findingDocs(dealId, R.def.id, f, x.m.fast);
+    const found = named.length ? [] : await findingDocs(dealId, R, f, x.m.fast);
     const looker = nd === 'fast' ? x.m.fast : x.m.standard;
     const why: Why = {};
     try {
@@ -5261,7 +5327,7 @@ export function nodeAi(o: AiOptions) {
         return;
       }
       st.noOwnerSince = undefined;
-      if (st.running || (st.nextTry && nowMs() < st.nextTry)) return;
+      if (st.running || laneBusy(dealId) || (st.nextTry && nowMs() < st.nextTry)) return;
       if (await finishIfDone(dealId, v, R, false)) return;
       if (!touch && outTooLong()) return;
       if (myWork(dealId, v, R, ob).todo.length) void runShare(dealId, st, R.def.kind);
@@ -5272,23 +5338,36 @@ export function nodeAi(o: AiOptions) {
       st.ticking = false;
     }
   }
+  const finishing = new Map<string, Promise<boolean>>();
   /**
    * The round is finished when every piece is done. Whoever sees that first reads the log again and writes `done`
    * (and `full` when everything was checked), and hears the responses if the round raised findings. Two PCs may both
    * write it; both say the same. True when the round has ended.
    */
   async function finishIfDone(dealId: string, v: View, R: RoundState, foreground: boolean): Promise<boolean> {
-    if (R.end) return true; if (undone(R, factsOf(v, R)).length) return false;
-    const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
+    if (R.end) return true;
+    if (undone(R, factsOf(v, R)).length) return false;
+    // The polling watcher and the running share may both reach the same end on this PC.
+    const current = finishing.get(R.def.id);
+    if (current) return current;
+    const finish = finishRound(dealId, R.def.id, foreground).finally(() => { finishing.delete(R.def.id); });
+    finishing.set(R.def.id, finish);
+    return finish;
+  }
+
+  async function finishRound(dealId: string, roundId: string, foreground: boolean): Promise<boolean> {
+    const v2 = view(await lines(dealId));
+    const R2 = v2.rounds.get(roundId);
+    if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
     const x = checkedRecords(await settled(() => open(dealId, R2, foreground)));
     const t = tally(dealId, R2, facts);
     // a recheck of chosen items covers no documents: its `done` line leaves them out (#1739)
     const covered = R2.def.kind === 'items' ? {} : { docs: R2.def.docList };
     const unread = R2.def.kind === 'items' ? [] : unreadFolders(dealId);
-    await say(dealId, {
+    const saveRoundMemory = await checkMemory.finishRound(dealId, roundId, v2.lines, () => say(dealId, {
       done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
-    });
+    }));
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
     const firstFull: FullCheck | undefined = !x.everChecked && x.list.length && !x.unsettled().length
       ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined;
@@ -5298,7 +5377,12 @@ export function nodeAi(o: AiOptions) {
       : t.unchecked.items || t.unchecked.findings ? undefined
       : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
       : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
-    const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
+    const at = finishedAt(v2, R2);
+    try {
+      if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
+    } finally {
+      if (saveRoundMemory) await saveRoundMemory();
+    }
     // a finding raised now may already be answered by a response given earlier; a recheck of chosen items hears
     // about the findings it raised only (#1739)
     const raisedIds = t.raised.map((p) => findingIdFor(dealId, R2.def.docs, itemOf(p)));
@@ -5357,7 +5441,7 @@ export function nodeAi(o: AiOptions) {
     return (await shownItems(dealId, latest, done)).length;
   }
   /** What a person who asked is told when the round has ended. */
-  async function summaryOf(dealId: string, v: View, R: RoundState): Promise<CheckSummary> {
+  async function summaryOf(dealId: string, v: View, R: RoundState, memoryApplied = false): Promise<CheckSummary> {
     // two PCs may both write `full` for a round: the one that counts is the same on every PC, as for any line written twice
     const t = tally(dealId, R, factsOf(v, R));
     const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round === R.def.id)
@@ -5365,6 +5449,7 @@ export function nodeAi(o: AiOptions) {
     const kind = R.def.kind === 'deep' ? 'deep' : 'quick';
     const unread = full || R.def.kind === 'items' ? [] : unreadFolders(dealId);
     const sampleArg = t.sample ? { sample: t.sample } : {};
+    const memory = memoryApplied ? {} : checkMemory.roundMemory(v.lines, R.def.id);
     return {
       at: full ? full.full?.done ?? full.at : null,
       checklistItems: await checklistSize(dealId, v.lines as CheckLine[]),
@@ -5375,6 +5460,7 @@ export function nodeAi(o: AiOptions) {
       sample: t.sample,
       offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...sampleArg }),
       unchecked: t.unchecked,
+      ...memory,
       ...(unread.length ? { unread } : {}),
     };
   }
@@ -5754,6 +5840,7 @@ export function nodeAi(o: AiOptions) {
         // once a run of the app, each deal's reports are swept
         if (!o.docs.indexing?.(dealId) && o.docs.records(dealId).length) reportSweeps.once(dealId);
         if (mine.has(dealId)) continue;                                            // in a round already: its own watcher looks after it
+        await checkMemory.retryBackgroundMemory(dealId);
         const { v, ob } = await look(dealId);
         const ready = indexed.has(dealId) && !o.docs.indexing?.(dealId);              // not while indexing: the documents may be known, but not yet searchable here
         for (const R of openRounds(v)) {
@@ -5810,29 +5897,33 @@ export function nodeAi(o: AiOptions) {
    * for the round to end: `done` gives the summary, `abandoned` says the check could not finish.
    */
   /** how a request's round ended: written off (`stalled`) */
-  type CheckMark = { stalled: boolean };
+  type CheckMark = { stalled: boolean; waiter?: CheckMemoryWaiter };
   async function request(
-    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[],
+    waiter?: CheckMemoryWaiter, restarts = 0,
   ): Promise<Result<CheckSummary>> {
     // #2009: this command owns the rounds it waits on; once it ends, a round left with no owner carries on by itself
     const owner = ownership.ownerStop();
     try {
-      return await requestRun(dealId, kind, items, restarts);
+      return await requestRun(dealId, kind, items, waiter, restarts);
     } finally {
+      waiter?.leave();
       if (owner) ownership.finish(owner);
     }
   }
   async function requestRun(
-    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items: string[] | undefined,
+    waiter: CheckMemoryWaiter | undefined, restarts: number,
   ): Promise<Result<CheckSummary>> {
-    const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
+    const mark = { stalled: false, waiter };
+    const r = await checkOnce(dealId, kind, mark, items);
     // #2009: a stopped request ends with its stop's reason, and is not asked again. A failure the stop did not cause
     // (`stopNotOutage`), even one that lands as it fires, is kept with what was said.
     if (!r.ok && currentStopSignal()?.aborted) return stopNotOutage(r);
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
-    if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, restarts + 1);
+    if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, waiter, restarts + 1);
     return r;
   }
   /** `mark.stalled` is set when the request ends because its round was written off */
@@ -5851,6 +5942,7 @@ export function nodeAi(o: AiOptions) {
         if (!round.ok) return round;
         const ended = endedNow();
         if (ended) return ended;
+        mark.waiter?.join(round.value);
         await workShare(rounds, dealId, round.value);
         return waitEnd(dealId, round.value, kind, mark);
       });
@@ -5904,10 +5996,25 @@ export function nodeAi(o: AiOptions) {
       if (!read.ok) return read;
       const { v, ob } = read.value;
       const R = v.rounds.get(id);
-      if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
+      if (R?.end?.kind === 'done') {
+        const memoryApplied = mark?.waiter?.backgroundApplied(id);
+        const applying = memoryApplied && finishing.get(id);
+        if (applying) {
+          await applying;
+          continue;
+        }
+        const summary = await summaryOf(dealId, v, R, memoryApplied);
+        mark?.waiter?.summarized(id);
+        return ok(summary);
+      }
       // a round that ended for an older one: this command follows it there, as its owner, and waits on that round's end
       // (its ids only fall, so following ends; the same as a workflow that continues as a new run)
-      if (R?.end?.kind === 'abandoned' && R.end.to) { id = R.end.to; joined = false; continue; }
+      if (R?.end?.kind === 'abandoned' && R.end.to) {
+        id = R.end.to;
+        joined = false;
+        mark?.waiter?.leave();
+        continue;
+      }
       if (!R || R.end?.kind === 'abandoned') {
         if (mark) mark.stalled = true;
         return fail({ kind: 'failed', message: COULD_NOT });
@@ -5924,7 +6031,11 @@ export function nodeAi(o: AiOptions) {
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
       // every command that waits owns the round it waits on, also when another command of this PC joined it first
-      if (!joined || !st || st.round !== id) { await join(dealId, R, ownership.ownerStop()); joined = true; }
+      if (!joined || !st || st.round !== id) {
+        await join(dealId, R, ownership.ownerStop());
+        joined = true;
+        mark?.waiter?.join(id);
+      }
       await sleepUnlessStopped(poll, false);
     }
   }
@@ -6077,6 +6188,7 @@ export function nodeAi(o: AiOptions) {
     ...tracedAiEntries(service, asRun),
     keyInformation: asRun(KEY_INFORMATION, keyInformationReader({
       hasDocuments: (id) => o.docs.records(id).length > 0, models, read, fit: fitConfirmed,
+      memoryTurns: memoryReader.turns,
     })),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,
@@ -6084,7 +6196,15 @@ export function nodeAi(o: AiOptions) {
       settled(() => withHostStop(o.stopping, () => extras.checkAll(input)), thrownCheckFailure),
     responses: entries.responses,
     /** wait until nothing this PC started in the background is still running (for tests and an orderly close) */
-    async settled() { for (;;) { const run = [...background, ...[...mine.values()].map((m) => m.running).filter(Boolean)]; if (!run.length) return; await Promise.allSettled(run); } },
+    async settled() {
+      for (;;) {
+        const run = [...background, ...finishing.values(), ...[...mine.values()].map((m) => m.running).filter(Boolean)];
+        if (!run.length) return;
+        await Promise.allSettled(run);
+      }
+    },
+    /** A command's refused memory save joins the same retry queue as a background one (`looseEnds`). */
+    retainMemory: checkMemory.retainMemory,
     /** This PC has finished indexing the deal's documents, so it can take over a round left on them (`looseEnds`). */
     indexedHere(dealId: string) { indexed.add(dealId); },
     /** Start looking out for loose ends on this PC's deals (see `looseEnds`): the shell, and the backend put together for tests, call this once the app is open. */
