@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { SERVICE } from '../../src/control';
+import { PROVIDER } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices, type FolderRuntime } from '../../src/host/runtime';
@@ -103,7 +103,7 @@ test('a failed probe uses the host wording and keeps the active key', async () =
   const signin = hostSignIn({ holder, validate });
   await withSignIn(signin, async (session) => {
     const said = 'Unexpected service response for ***';
-    const expected = refusal('unreachable', `${SERVICE} couldn’t check that key.`, said);
+    const expected = refusal('unreachable', `${PROVIDER} couldn’t check that key.`, said);
     expect(await signin.paste(key)).toMatchObject(expected);
     expect(await session.dispatch(request({ key }))).toEqual(expected);
     expect(await holder.get()).toBe(current);
@@ -115,7 +115,7 @@ test.each(['invalid', 'unreachable'] as const)('a %s check leaves the current ke
   const holder = tokenHolder({ token: current, waitMs: 0 });
   const signin = hostSignIn({ holder, validate: async () => fail({ kind, message: 'Check failed' }) });
   await withSignIn(signin, async (session) => {
-    const message = kind === 'invalid' ? `${SERVICE} didn’t accept that key.` : `${SERVICE} can’t be reached.`;
+    const message = kind === 'invalid' ? `${PROVIDER} didn’t accept that key.` : `${PROVIDER} can’t be reached.`;
     expect(await session.dispatch(request({ key }))).toEqual(refusal(kind, message, 'Check failed'));
     expect(await holder.get()).toBe(current);
     expect(await session.dispatch(request({ status: true }))).toEqual(action(signedIn));
@@ -200,11 +200,11 @@ test('the public entry neither echoes nor retains the key', async () => {
       const results = [await session.dispatch(submission)];
       expect(results[0]).toEqual(action(status));
       results.push(await session.dispatch(submission));
-      expect(results[1]).toEqual(refusal('invalid', `${SERVICE} didn’t accept that key.`, '***'));
+      expect(results[1]).toEqual(refusal('invalid', `${PROVIDER} didn’t accept that key.`, '***'));
       results.push(await session.dispatch(submission));
-      expect(results[2]).toEqual(refusal('unreachable', `${SERVICE} can’t be reached.`, '***'));
+      expect(results[2]).toEqual(refusal('unreachable', `${PROVIDER} can’t be reached.`, '***'));
       results.push(await session.dispatch(submission));
-      expect(results[3]).toEqual(refusal('failed', `${SERVICE} couldn’t check that key.`, '***'));
+      expect(results[3]).toEqual(refusal('failed', `${PROVIDER} couldn’t check that key.`, '***'));
       const malformed = await session.dispatch(request({ key: { value: key } }));
       expect(malformed).toEqual(refusal('invalid', 'The key must be a string.'));
       const extra = await session.dispatch(request({ key, [key]: true }));

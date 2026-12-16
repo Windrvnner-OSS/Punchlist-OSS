@@ -24,8 +24,8 @@ Every provider serves three tiers of model:
 - Standard, for answers and drafts.
 - Thorough, a fallback after Standard fails twice on automated checks, and an option in chat when enabled.
 
-The control file sets which model serves each tier. Output never names a vendor. It calls the service by the name in
-`names.service` ("Intelligence" by default).
+The control file sets which model serves each tier. Screens call the service by the name in `names.service`
+("Intelligence" by default). CLI output, errors and logs name the provider and the model.
 
 | Provider | `models.service` | API and sign-in |
 | --- | --- | --- |
@@ -464,7 +464,7 @@ limit while that file is put back.
 
 | Setting | Value |
 | --- | --- |
-| `names.service` | The name command output uses for the model service (default "Intelligence"). |
+| `names.service` | The name screens use for the model service (default "Intelligence"). |
 | `names.aiContent` | The label that marks text the model wrote (default "AI"). |
 | `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { SERVICE } from '../../src/control';
+import { PROVIDER } from '../../src/control';
 import { setup, val, Mem, type Call } from './reviewKit';
 import { range } from './checklistImportAiKit';
 import { answer, cut, ids, isPhrase, lines, points } from './checklistGapKit';
@@ -94,13 +94,13 @@ describe('question reply parsing and retry', () => {
     const r = await s.ai.phrase!({ dealId: 'd', items: points(3) });
     expect(r.ok).toBe(false);
     // Decision: No error is thrown away. The service's own cut-off message rides with the fixed words.
-    if (!r.ok) expect(r.error.message).toBe(`${SERVICE}’s reply was cut off, so nothing was added (cut off)`);
+    if (!r.ok) expect(r.error.message).toBe(`${PROVIDER}’s reply was cut off, so nothing was added (cut off)`);
     // the first point cut off is asked alone, cut off again set aside, and so for each (parts.ts)
     expect(s.calls.filter(isPhrase).map((c) => lines(c).length)).toEqual([3, 1, 2, 1, 1]);
     const t = setup((c) => (isPhrase(c) ? 'not JSON at all' : {}), {}, { shared: new Mem(), installId: 'pc' });
     const q = await t.ai.phrase!({ dealId: 'd', items: points(3) });
     expect(q.ok).toBe(false);
-    if (!q.ok) expect(q.error.message).toBe(`${SERVICE}’s reply could not be read, so nothing was added`);
+    if (!q.ok) expect(q.error.message).toBe(`${PROVIDER}’s reply could not be read, so nothing was added`);
     const v = setup((c) => (isPhrase(c) ? { items: ids(c).slice(1).map((id) => ({ id, text: 'A question' }))
       } : {}), {}, { shared: new Mem(), installId: 'pc' });
     const w = await v.ai.phrase!({ dealId: 'd', items: points(3) });
@@ -108,7 +108,7 @@ describe('question reply parsing and retry', () => {
     const x = setup((c) => (isPhrase(c) ? { items: [] } : {}), {}, { shared: new Mem(), installId: 'pc' });
     const y = await x.ai.phrase!({ dealId: 'd', items: points(3) });
     expect(y.ok).toBe(false);
-    if (!y.ok) expect(y.error.message).toBe(`${SERVICE} left a point without a question, so nothing was added`);
+    if (!y.ok) expect(y.error.message).toBe(`${PROVIDER} left a point without a question, so nothing was added`);
     const u = setup((c) => { if (isPhrase(c)) throw new Error('boom');
       return {}; }, {}, { shared: new Mem(), installId: 'pc' });
     const e = await u.ai.phrase!({ dealId: 'd', items: points(250) });
@@ -144,7 +144,7 @@ describe('question reply parsing and retry', () => {
       expect(asked.length).toBeLessThanOrEqual(127);
       expect(asked.filter((n) => n === 1).length).toBe(64);
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error.message).toBe(`${SERVICE} left a point without a question, so nothing was added`);
+      if (!r.ok) expect(r.error.message).toBe(`${PROVIDER} left a point without a question, so nothing was added`);
     });
     it('a service that cannot be reached fails the run, and what came back is kept for asking again', async () => {
       const down = () => { throw Object.assign(new Error('offline'), { code: 'unreachable' }); };

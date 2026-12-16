@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { SERVICE } from '../../src/control';
+import { PROVIDER } from '../../src/control';
 import { processDeadlines } from '../setup/processDeadlines';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { claudeTestService } from './claudeTestService';
@@ -54,6 +54,6 @@ describe('the models on offer', () => {
 
   it('whoami names the person given, and fails without one so the PC user is used', async () => {
     await expect(claudeTestService(fakeApi(), { who: 'adoe' }).whoami()).resolves.toEqual({ name: 'adoe' });
-    await expect(claudeTestService(fakeApi()).whoami()).rejects.toThrow(`${SERVICE} does not say who is signed in`);
+    await expect(claudeTestService(fakeApi()).whoami()).rejects.toThrow(`${PROVIDER} does not say who is signed in`);
   });
 });

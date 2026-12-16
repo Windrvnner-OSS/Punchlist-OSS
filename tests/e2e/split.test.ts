@@ -5,7 +5,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
-import { control, SERVICE } from '../../src/control';
+import { control, PROVIDER } from '../../src/control';
 import fs from 'node:fs';
 import {
   pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, logOf, roundsOf,
@@ -938,8 +938,8 @@ describe('two PCs share a deal\'s checks', () => {
         ok: false,
         error: {
           kind: 'rejected', reason: 'signedOut',
-          message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`,
-          cause: expect.stringContaining(`Waiting for someone to sign in to ${SERVICE}.`),
+          message: `Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in.`,
+          cause: expect.stringContaining(`Waiting for someone to sign in to ${PROVIDER}.`),
         },
       });
       out = false;                                                                                           // signed in again

@@ -1,4 +1,4 @@
-import { control, SERVICE } from '../control';
+import { control, PROVIDER } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { chained, isKind, quotaKind } from '../domain/errors';
 import { errorText, fail, type Failure } from '../domain/result';
@@ -24,7 +24,7 @@ export function quotaResult(error: unknown) {
 const shortFailure = (e: unknown, what: string) => {
   if (isKind(e, 'unreachable')) {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
-    const message = signedOut ? errorText(e) : `${SERVICE} could not be reached.`;
+    const message = signedOut ? errorText(e) : `${PROVIDER} could not be reached.`;
     return { kind: 'unreachable' as const, message, ...(isStopCut(e) ? { reason: 'stopped' as const } : {}) };
   }
   const message = isKind(e, 'spent') ? errorText(e)

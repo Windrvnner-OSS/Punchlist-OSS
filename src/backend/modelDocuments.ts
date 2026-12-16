@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { control, SERVICE } from '../control';
+import { control } from '../control';
 import type { Converter } from './convert';
 import { workbookComments } from './sheetComments';
 import { isSheetName, isWorkbookName } from '../domain/sheets';
@@ -137,7 +137,7 @@ async function prepared(
     new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch (error) {
     expected(error, 'ERR_ENCODING_INVALID_ENCODED_DATA');
-    throw new Error(`${SERVICE} cannot read ${file.name}: only PDFs, text and spreadsheets`, { cause: error });
+    throw new Error(`The app cannot read ${file.name}: only PDFs, text and spreadsheets can be sent`, { cause: error });
   }
   return { bytes, type: 'text/plain' };
 }

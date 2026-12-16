@@ -4,7 +4,7 @@ import { fenced } from './fence';
 import { markedAgainst } from './comparisonFixture';
 import { deal, doc, FA, sentNames, setup, TS, val, type Call, quoted, tag, finding } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { SERVICE } from '../../src/control';
+import { PROVIDER } from '../../src/control';
 import {
   question,
 } from './aiCitationFixtures';
@@ -290,7 +290,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
       expect(!r.ok && r.error).toEqual({
         kind: 'failed',
-        message: `${SERVICE}’s reply could not be read`,
+        message: `${PROVIDER}’s reply could not be read`,
         cause: expect.stringMatching(/JSON|reply/),
       });
       expect(never.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);

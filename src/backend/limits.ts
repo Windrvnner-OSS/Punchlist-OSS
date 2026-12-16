@@ -7,19 +7,20 @@
  * - A request refused as longer than the model takes throws with `code: 'toolong'`.
  */
 import { isKind } from '../domain/errors';
-import { control, SERVICE } from '../control';
+import { control, PROVIDER } from '../control';
 export { cutOff, tooLong } from './modelError';
 
 /** what a person is told when a reply stays cut off at the length limit, or a request stays too long, after the work was split, sent with fewer documents or asked for shorter */
-export const TOO_LONG_REPLY = `The reply was longer than ${SERVICE} allows.`;   // the service named as the control file names it
-export const TOO_LONG_ASK = `This was too long to send to ${SERVICE}.`;
+// the provider, as CLI output names it
+export const TOO_LONG_REPLY = `The reply was longer than ${PROVIDER} allows.`;
+export const TOO_LONG_ASK = `This was too long to send to ${PROVIDER}.`;
 // A failed call names the service, not the label for model-written content.
-export const UNREAD_REPLY = `${SERVICE}’s reply could not be read`;
-export const UNREACHED = `${SERVICE} could not be reached`;
-export const CUT_ON_IT = `${SERVICE}’s reply on it was cut off at the length limit.`;
-export const CUT_BEFORE_IT = `It was not checked: ${SERVICE}’s replies on the items before it were cut off`
+export const UNREAD_REPLY = `${PROVIDER}’s reply could not be read`;
+export const UNREACHED = `${PROVIDER} could not be reached`;
+export const CUT_ON_IT = `${PROVIDER}’s reply on it was cut off at the length limit.`;
+export const CUT_BEFORE_IT = `It was not checked: ${PROVIDER}’s replies on the items before it were cut off`
   + ' at the length limit.';
-export const UNUSABLE_ON_IT = `${SERVICE}’s reply on it could not be used.`;
+export const UNUSABLE_ON_IT = `${PROVIDER}’s reply on it could not be used.`;
 export const isCutOff = (e: unknown) => isKind(e, 'cutoff');
 export const isTooLong = (e: unknown) => isKind(e, 'toolong');
 

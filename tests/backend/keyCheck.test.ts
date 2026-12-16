@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { PROVIDER } from '../../src/control';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { hostModel } from '../../src/host/hostModel';
 import { waitForStep } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { claudeTestService } from './claudeTestService';
+import { openAiService } from '../../src/backend/openai';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
@@ -92,8 +94,8 @@ const modelListReplies = {
 const serverBody = modelListReplies.error[2];
 const proxyBody = modelListReplies.html[2];
 const refusedCause = `401 ${modelListReplies.refused[2]}: Refused key`;
-const serverCause = `Intelligence said 500: 500 ${serverBody}: 500 ${serverBody}`;
-const proxyCause = `Intelligence said 403: 403 ${proxyBody}: 403 ${proxyBody}`;
+const serverCause = `${PROVIDER} said 500: 500 ${serverBody}: 500 ${serverBody}`;
+const proxyCause = `${PROVIDER} said 403: 403 ${proxyBody}: 403 ${proxyBody}`;
 
 const modelListCases = [
   ['ok', { ok: true, value: undefined }],
@@ -180,4 +182,14 @@ it('keeps a probe fault as the cause when the key cannot be checked', async () =
     ok: false,
     error: { kind: 'unreachable', reason: 'keyUnchecked', cause: 'Unexpected token <' },
   });
+});
+
+it('names the provider, and keeps its exact words, when the key check meets a spent cap', async () => {
+  const said = 'Usage cap for this account.';
+  const fetch = async () => Response.json({ error: { code: 'insufficient_quota', message: said } }, { status: 429 });
+  const models = { fast: 'f', standard: 's', thorough: 't' };
+  const result = await validateKey(canary, (token) => openAiService({
+    base: 'https://models.example/v1', key: token, models, fetch, maxRetries: 0, provider: 'openai',
+  }));
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining(`OpenAI said 429: ${said}`) } });
 });

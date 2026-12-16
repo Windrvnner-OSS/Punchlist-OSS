@@ -1,6 +1,5 @@
 /** Per-process document IDs for APIs that take complete PDFs and text inline. */
 import { randomUUID } from 'node:crypto';
-import { SERVICE } from '../control';
 import { directWorkbookReader, storable } from './modelDocuments';
 import type { ModelUpload } from './service';
 import type { Converter } from './convert';
@@ -30,7 +29,7 @@ export function inlineDocuments(convert?: Converter) {
       return (ids ?? []).map((id) => {
         const file = files.get(id);
         // a document the store keeper rotated out, refused as a service refuses a lost file (#411): 404 starts recovery
-        if (!file) throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
+        if (!file) throw Object.assign(new Error('The app no longer holds this document.'), { status: 404 });
         return part(file);
       });
     },

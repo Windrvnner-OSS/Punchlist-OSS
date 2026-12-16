@@ -1,6 +1,5 @@
 // What the direct Claude connector needs to read a streamed reply (Anthropic's Messages streaming and errors pages).
 import { AnthropicError, APIConnectionError, APIError } from '@anthropic-ai/sdk';
-import { SERVICE } from '../control';
 import { withoutSecrets } from '../domain/errors';
 import { ModelError } from './modelError';
 import { reportBusyResponse } from './modelGate';
@@ -29,8 +28,8 @@ function maskedCopy(error: unknown, secrets: string[], depth = 0): unknown {
  * busy status) and which the app does not ask again. Any other type is a refusal. Both keep the provider's type and
  * exact text.
  */
-function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
-  const said = withoutSecrets(`${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
+function streamErrorFailure(who: string, error: APIError, secrets: string[]): ModelError {
+  const said = withoutSecrets(`${who} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
   const fields = { providerCode: error.type ?? undefined };
   const standsFor = BUSY_EVENTS.get(error.type ?? '');
   if (standsFor) {
@@ -47,13 +46,13 @@ function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
  * its provider text. A deadline or stop, an HTTP status and a connection that never opened are not this: they are the
  * connector's own.
  */
-export function readStreamFailure(error: unknown, secrets: string[]): ModelError | undefined {
+export function readStreamFailure(who: string, error: unknown, secrets: string[]): ModelError | undefined {
   if (error instanceof APIConnectionError || requestAborted(error)) return undefined;
   if (error instanceof APIError) {
-    return error.status === undefined && error.type ? streamErrorFailure(error, secrets) : undefined;
+    return error.status === undefined && error.type ? streamErrorFailure(who, error, secrets) : undefined;
   }
   if (error instanceof AnthropicError) {
-    const said = withoutSecrets(`${SERVICE} said: ${error.message}`, secrets);
+    const said = withoutSecrets(`${who} said: ${error.message}`, secrets);
     return unreachableError(said, maskedCopy(error, secrets));
   }
   return undefined;

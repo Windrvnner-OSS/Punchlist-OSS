@@ -1,4 +1,4 @@
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import { fail, invalid, type Failure, type Result } from '../domain/result';
 import type { TextSink } from './terminal';
@@ -49,7 +49,7 @@ export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: For
   return {
     format,
     signInWait() {
-      io.stderr.write(`Waiting for ${SERVICE} sign-in. Run punchlist login in another terminal or press Ctrl-C.\n`);
+      io.stderr.write(`Waiting for ${PROVIDER} sign-in. Run punchlist login in another terminal or press Ctrl-C.\n`);
     },
     show,
     usage,

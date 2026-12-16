@@ -2,7 +2,7 @@
 import { inspect } from 'node:util';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { SERVICE } from '../../src/control';
+import { PROVIDER } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { hostServices } from '../../src/host/runtime';
 import { withCatalogHost } from '../host/dispatchCatalogFixture';
@@ -17,9 +17,9 @@ test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnosti
   const key = 'sk-test-CANARY';
   const request = { name: 'SignIn', input: { key } };
   const failures = [
-    { kind: 'invalid', message: `${SERVICE} didn’t accept that key.`, cause: '***' },
-    { kind: 'unreachable', message: `${SERVICE} can’t be reached.`, cause: '***' },
-    { kind: 'failed', message: `${SERVICE} couldn’t check that key.`, cause: '***' },
+    { kind: 'invalid', message: `${PROVIDER} didn’t accept that key.`, cause: '***' },
+    { kind: 'unreachable', message: `${PROVIDER} can’t be reached.`, cause: '***' },
+    { kind: 'failed', message: `${PROVIDER} couldn’t check that key.`, cause: '***' },
   ];
   // Even an adapter that includes the key in its return value must not expose it through the catalog.
   const paste = vi.fn().mockResolvedValueOnce(fail({ kind: 'invalid', message: key, fields: { key } }))

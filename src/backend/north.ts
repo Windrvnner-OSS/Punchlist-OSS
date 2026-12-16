@@ -31,14 +31,14 @@ import {
   toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type ReportUse,
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
-import { SERVICE, control } from '../control';
+import { PROVIDER_NAMES, control } from '../control';
 import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
 import { limitsOf } from './limits';
 import {
-  lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
+  assistantMessageErrors, lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
 } from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
@@ -89,7 +89,9 @@ class NorthError extends ModelError {
   }
 }
 
-const unreachable = (cause: unknown) => unreachableError(`${SERVICE} could not be reached`, cause);
+/** this connector serves North only */
+const NORTH = PROVIDER_NAMES.north;
+const unreachable = (cause: unknown) => unreachableError(`${NORTH} could not be reached`, cause);
 
 /** the name sent to North: letters outside the Latin alphabet become an underscore, as "My files" requires; nothing else */
 export const latinName = (name: string) => name.replace(/(?!\p{Script=Latin})\p{L}/gu, '_');
@@ -142,7 +144,7 @@ function requestInit(
 /** how long an upload may wait for North to process it (`timings.processWait`) */
 const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processWait;
 const stillProcessing = (name: string, ms: number) =>
-  new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
+  new Error(`${NORTH} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
 
 interface UploadedFile {
   id: string;
@@ -159,7 +161,7 @@ async function waitForProcessing(
   while (status.status !== 'processed') {
     if (status.status === 'error') {
       const detail = status.status_details ? `: ${status.status_details}` : '';
-      throw Object.assign(new Error(`${SERVICE} could not read ${name}${detail}`), { code: 'rejected' });
+      throw Object.assign(new Error(`${NORTH} could not read ${name}${detail}`), { code: 'rejected' });
     }
     if (Date.now() >= until) throw stillProcessing(name, wait);
     status = await poll();
@@ -209,6 +211,8 @@ interface NorthChatReply {
   messages?: {
     role?: string;
     content?: unknown;
+    error?: string | null;
+    error_context?: Record<string, unknown> | null;
     tool_calls?: {
       tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null };
     }[] | null;
@@ -324,7 +328,10 @@ export function northService(o: NorthOptions): NorthService {
         next = page.next_token;
       } while (next);
       const missing = (['fast', 'standard', 'thorough'] as const).filter((t) => !models.some((m) => m.id === tiers[t]));
-      if (missing.length) throw new Error(`${SERVICE} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
+      if (missing.length) {
+        const names = missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ');
+        throw new Error(`${NORTH} does not offer ${names}.`);
+      }
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
@@ -372,10 +379,11 @@ export function northService(o: NorthOptions): NorthService {
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason;
+      const messageErrors = assistantMessageErrors(said);
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text);
-        requireFinished(finish, calls.length, [sentToken], r.error);
+        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text, messageErrors);
+        requireFinished(finish, calls.length, [sentToken], r.error, messageErrors);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
         throw Object.assign(error as Error, { storedConversation: r.conversation_id });
@@ -400,7 +408,7 @@ export function northService(o: NorthOptions): NorthService {
       // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, not ignored
       const remove = async () => {
         const receipt = await call<{ deleted?: boolean } | null>('DELETE', path);
-        if (receipt?.deleted === false) throw new Error(`${SERVICE} did not delete file ${fileId}`);
+        if (receipt?.deleted === false) throw new Error(`${NORTH} did not delete file ${fileId}`);
       };
       await confirmFileDeletion(fileId, remove, () => call('GET', path),
         (error) => error instanceof NorthError && error.status === 404, {
@@ -508,6 +516,6 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${northErrorFields(b)}`, [token]);
-  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
+  const message = `${NORTH} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

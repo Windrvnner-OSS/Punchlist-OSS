@@ -6,7 +6,6 @@
  * kept as a `function_call` item and answered by a `function_call_output` item on the next turn. A service that
  * refuses tools is stepped down from by the app (src/backend/ai.ts), which calls them in the reply text instead.
  */
-import { SERVICE } from '../control';
 import { NO_RESULT } from './service';
 import type { ConverseInput, Conversed, ReportUse, TokenUse, ToolCall, ToolSpec } from './service';
 
@@ -42,7 +41,7 @@ export function planConversations(deps: {
   async function converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
     let id = input.conversation;
     const kept = id ? talks.get(id) : undefined;
-    if (id && !kept) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' });
+    if (id && !kept) throw Object.assign(new Error('The app no longer holds this conversation'), { code: 'gone' });
     if (!id) id = `plan_talk_${++count}_${Date.now().toString(36)}`;
     const answered = [
       ...(kept?.reasoning ?? []), ...(kept?.calls ?? []).flatMap((call) => answeredCall(call, input.results)),

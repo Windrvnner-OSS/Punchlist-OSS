@@ -17,7 +17,7 @@ import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type To
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
-import { SERVICE, control } from '../control';
+import { providerNamed, control, type ModelProvider } from '../control';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
 import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
@@ -41,6 +41,8 @@ import {
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
   key: string | SignInToken;
+  /** the provider this connector serves, named in its errors; the configured provider (models.service) unless set */
+  provider?: ModelProvider;
   /** the caller-supplied model for each tier */
   models: { fast: string; standard: string; thorough: string };
   /** the reasoning effort for each tier's model (`output_config.effort`); blank sends none */
@@ -89,7 +91,7 @@ interface ClaudeUse {
 }
 
 /** a failure the app shows as "cannot be reached, retrying" rather than as one answer that failed */
-const unreachable = (e: unknown) => unreachableError(`${SERVICE} could not be reached`, e);
+const unreachable = (who: string, e: unknown) => unreachableError(`${who} could not be reached`, e);
 
 /**
  * The request's end, holding the error as `original` and not as a `cause`: the SDK inspects causes for fetch failures
@@ -111,11 +113,11 @@ function unwrapped(error: unknown): unknown {
 }
 
 /** A failure that the middleware or the stream reader has already read: the caller needs no further reading. */
-function alreadyClassified(error: unknown, secrets: string[]): ModelError | undefined {
+function alreadyClassified(who: string, error: unknown, secrets: string[]): ModelError | undefined {
   if (error instanceof RequestEnded) {
-    return error.original instanceof ModelError ? error.original : unreachable(error.original);
+    return error.original instanceof ModelError ? error.original : unreachable(who, error.original);
   }
-  return readStreamFailure(error, secrets);
+  return readStreamFailure(who, error, secrets);
 }
 
 /** Undici reports a lost response body as a terminated stream. */
@@ -265,21 +267,21 @@ const oneShotRequest = (
   }],
 });
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
-function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
+function checkStop(who: string, message: Anthropic.Message, text: string, maxTokens: number): void {
   const reason = message.stop_reason;
   const stoppedFor = (what: string, details?: unknown) =>
     providerStopped(what, `stop_reason: ${reason}`, { details });
   // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
-  if (reason === 'refusal') throw new Error(stoppedFor(`${SERVICE} declined to answer this`, message.stop_details));
-  if (reason === 'max_tokens') throw cutOff(stoppedFor(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`), text);
+  if (reason === 'refusal') throw new Error(stoppedFor(`${who} declined to answer this`, message.stop_details));
+  if (reason === 'max_tokens') throw cutOff(stoppedFor(`${who}'s reply was cut off at ${maxTokens} tokens`), text);
   if (reason === 'model_context_window_exceeded') {
-    throw cutOff(stoppedFor(`${SERVICE}'s reply was cut off at the context limit`), text);
+    throw cutOff(stoppedFor(`${who}'s reply was cut off at the context limit`), text);
   }
 }
 
 /** the SDK's error as the app says it, with the request id the provider asks to be quoted in support requests */
-const apiErrorText = (e: InstanceType<typeof Anthropic.APIError>) =>
-  `${SERVICE} said ${e.status ?? ''}: ${e.message}${e.requestID ? ` (request-id: ${e.requestID})` : ''}`;
+const apiErrorText = (who: string, e: InstanceType<typeof Anthropic.APIError>) =>
+  `${who} said ${e.status ?? ''}: ${e.message}${e.requestID ? ` (request-id: ${e.requestID})` : ''}`;
 
 /** the one cache breakpoint the Messages API takes (prompt caching) */
 const CACHE = { type: 'ephemeral' } as const;
@@ -314,6 +316,7 @@ function listedModelOf(model: Anthropic.ModelInfo): ListedModel {
 }
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
+  const who = providerNamed(o.provider);
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
   // the client's timeout is the control file's, as on the other connectors; every reply is streamed, as the spec
   // advises for a large limits.outputTokens, and the timeout still bounds one request, reply included
@@ -365,7 +368,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         ? c.beta.messages.stream({ ...input, betas } as never).finalMessage()
         : c.messages.stream(input).finalMessage()) as Promise<Anthropic.Message>, true, input.model) };
     } catch (error) {
-      const lost = readStreamFailure(unwrapped(error), [clientKey]);
+      const lost = readStreamFailure(who, unwrapped(error), [clientKey]);
       if (lost?.code !== 'unreachable') throw error;
       return { kind: 'busy', error: lost, secrets: [clientKey] };
     }
@@ -435,13 +438,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   const sizes = modelLimits(pick);
   const failed = (thrown: unknown, upload = false): never => {
     const e = unwrapped(thrown);
-    const known = alreadyClassified(e, [clientKey]);
+    const known = alreadyClassified(who, e, [clientKey]);
     if (known) throw known;
-    if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
+    if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(who, e);
     if (e instanceof Anthropic.APIError) {
       const error = classify({
         provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
-        text: apiErrorText(e), upload, cause: e,
+        text: apiErrorText(who, e), upload, cause: e,
       });
       throw error ?? new ModelError(e.message, e, { status: e.status });
     }
@@ -462,7 +465,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     outputLimit: (m) => sizes.forModel(m).output,
     inputLimit: (m) => sizes.forModel(m).input,
     async whoami() {
-      if (!o.who) throw new Error(`${SERVICE} does not say who is signed in`);
+      if (!o.who) throw new Error(`${who} does not say who is signed in`);
       return { name: o.who };
     },
     async models() {
@@ -489,7 +492,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
-      checkStop(r, text, sizes.forModel(model).output);
+      checkStop(who, r, text, sizes.forModel(model).output);
       return text;
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
@@ -499,7 +502,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
       const fresh = () => ({ system: input.system, messages: input.earlier ? seededMessages(input.earlier) : [] });
-      const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
+      const { id, talk: c } = openTalk(talks, input.conversation, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
       // every tool the model called on the turn before is answered first, as the API requires: with its result, or a
@@ -520,7 +523,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      checkStop(r, text, sizes.forModel(model).output);
+      checkStop(who, r, text, sizes.forModel(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const toolUses = calls.map((x): Anthropic.ToolUseBlockParam => (
         { type: 'tool_use', id: x.id, name: x.name, input: x.args }));

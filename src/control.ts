@@ -164,8 +164,9 @@ const SPEC = {
     ),
   },
   names: {
-    service: label('Intelligence', 'What messages and exports call the model service ("Intelligence sign-in", '
-      + '"Intelligence could not be reached"). Never a vendor\'s name. Empty or unusable: "Intelligence".'),
+    service: label('Intelligence', 'What screens call the model service ("Intelligence sign-in", '
+      + '"Intelligence could not be reached"). CLI output and errors name the provider instead. Empty or unusable: '
+      + '"Intelligence".'),
     aiContent: label('AI', 'What marks text the model wrote ("Drafted by AI", "AI draft, accepted by …", the AI tag, and the same in exports). Empty or unusable: "AI".'),
   },
   quotes: {
@@ -843,8 +844,15 @@ export function shownName(v: unknown, fallback: string): string {
   const t = v.trim();
   return t.length >= 1 && t.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(t) ? t : fallback;
 }
-/** what the model service is called in output (control: names.service) */
-export const SERVICE = shownName(control.names.service, 'Intelligence');
+/** The provider of each model service, as CLI output, errors and logs name it. */
+export const PROVIDER_NAMES: Record<ModelProvider, string> = {
+  claude: 'Anthropic', north: 'North', openai: 'OpenAI', gateway: 'gateway', azure: 'Azure OpenAI',
+  bedrock: 'Bedrock', vertex: 'Vertex AI', chatgpt: 'ChatGPT',
+};
+/** The configured provider's name, for CLI output, errors and logs (control: models.service) */
+export const PROVIDER = PROVIDER_NAMES[control.models.service];
+/** The provider one connector serves: the configured one unless the connector is told otherwise. */
+export const providerNamed = (provider?: ModelProvider): string => (provider ? PROVIDER_NAMES[provider] : PROVIDER);
 /** what marks text the model wrote (control: names.aiContent) */
 export const AI_LABEL = shownName(control.names.aiContent, 'AI');
 

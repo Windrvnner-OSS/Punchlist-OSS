@@ -1,3 +1,4 @@
+import { PROVIDER } from '../../src/control';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -111,7 +112,7 @@ test('a request-scoped wait frame prints one stderr line before the JSON reply',
     await writeFrame(server, { kind: 'waitingForSignIn', id: 'unrelated' });
     await writeFrame(server, { kind: 'waitingForSignIn', id: value.id });
     await expect.poll(() => stderr).toEqual([
-      'Waiting for Intelligence sign-in. Run punchlist login in another terminal or press Ctrl-C.\n',
+      `Waiting for ${PROVIDER} sign-in. Run punchlist login in another terminal or press Ctrl-C.\n`,
     ]);
     expect(output).toEqual([]);
     await writeFrame(server, {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  control, checkControl, assertControl, notes, shownName, SERVICE, AI_LABEL, type Control,
+  control, checkControl, assertControl, notes, shownName, AI_LABEL, PROVIDER, PROVIDER_NAMES, type Control,
 } from '../../src/control';
 /** the shipped values with some changed, as an edit to the control file would change them */
 const edited = (change: (c: Record<string, Record<string, unknown>>) => void): Control => {
@@ -366,9 +366,19 @@ describe('the control file', () => {
   });
 });
 
+describe('the provider named in CLI output and errors', () => {
+  it('has a name for every model service, taken from the configured one', () => {
+    expect(PROVIDER_NAMES).toEqual({
+      claude: 'Anthropic', north: 'North', openai: 'OpenAI', gateway: 'gateway', azure: 'Azure OpenAI',
+      bedrock: 'Bedrock', vertex: 'Vertex AI', chatgpt: 'ChatGPT',
+    });
+    expect(PROVIDER).toBe(PROVIDER_NAMES[control.models.service]);
+  });
+});
+
 describe('the names shown on screen', () => {
   it('ship as "Intelligence" and "AI"', () => {
-    expect([SERVICE, AI_LABEL]).toEqual(['Intelligence', 'AI']);
+    expect([control.names.service, AI_LABEL]).toEqual(['Intelligence', 'AI']);
   });
   it('a name that cannot be shown falls back to the default, and never stops the app', () => {
     for (const bad of ['', '   ', 'x'.repeat(41), 'Line\nbreak', '<b>Bold</b>', 42, null, undefined]) expect(shownName(bad, 'Intelligence')).toBe('Intelligence');

@@ -1,59 +1,28 @@
-// Finds vendor and service names in app, CLI, and host TypeScript strings and template parts.
-// Connector and control source, fixed protocol inputs, comments, and identifiers are not scanned.
+// Finds the default service name in app, CLI, and host TypeScript strings and template parts.
+// Screens show the name from the control file (names.service), so the default is never written in a string.
+// Provider and model names are not scanned: the CLI prints them. Connector and control source, comments, and
+// identifiers are not scanned.
 import { readdirSync } from 'node:fs';
 import { parseSync, Visitor } from 'vite';
 // @ts-expect-error the script is plain JavaScript
 import { allowanceProblems, groupMatches } from '../../scripts/allowance.mjs';
 
-// Model vendors and providers, their model families, and the default service name.
-const NAMES = ['Cla' + 'ude', 'Anthropic', 'ChatGPT', 'GPT', 'OpenAI', 'Copilot', 'Gemini', 'Cohere', 'Mistral',
-  'Llama', 'North', 'Haiku', 'Sonnet', 'Opus', 'Azure', 'Bedrock', 'Vertex', 'Intel' + 'ligence',
-  'Codex', 'AWS', 'Amazon', 'Microsoft', 'Google'];
+// The default service name; a screen takes it from the control file instead.
+const DEFAULT_SERVICE_NAME = 'Intel' + 'ligence';
 // in any case, so a name written in capitals or lower case is caught too
-export const VENDOR = new RegExp(`\\b(${NAMES.join('|')})\\b`, 'i');
-const EACH_VENDOR = new RegExp(VENDOR.source, 'gi');
-
-interface HostInput {
-  after: RegExp;
-  values: readonly string[];
-}
-
-// The window removal moved these protocol inputs into the host. Do not exclude the surrounding error text.
-const HOST_INPUTS: Partial<Record<string, readonly HostInput[]>> = {
-  'src/host/chatgptSignIn.ts': [
-    { after: /^const ISSUER =\s*$/, values: ['https://auth.openai.com'] },
-    { after: /^const RESOURCE =\s*$/, values: ['https://api.openai.com/v1'] },
-    { after: /^const PLAN_SCOPE =\s*$/, values: ['chatgpt.tokens.use.direct'] },
-  ],
-  'src/host/providerSignIn.ts': [
-    { after: /^case\s+$/, values: ['azure', 'bedrock'] },
-    { after: /(?:^|[\s{])scope:\s*$/, values: ['https://ai.azure.com/.default'] },
-  ],
-  'src/host/hostAccount.ts': [{ after: /^case\s+$/, values: ['north', 'vertex'] }],
-  'src/host/vertexSignIn.ts': [
-    { after: /(?:^|[\s{])authorize:\s*$/, values: ['https://accounts.google.com/o/oauth2/v2/auth'] },
-  ],
-  'src/host/platform.ts': [
-    { after: /^const key =\s*$/, values: [String.raw`HKLM\SOFTWARE\Microsoft\Cryptography`] },
-  ],
-};
-
-function isHostInput(file: string, source: string, start: number, value: string): boolean {
-  const inputs = HOST_INPUTS[file];
-  if (!inputs) return false;
-  const before = source.slice(source.lastIndexOf('\n', start - 1) + 1, start).trimStart();
-  return inputs.some(({ after, values }) => values.includes(value) && after.test(before));
-}
+export const SERVICE_NAME = new RegExp(`\\b${DEFAULT_SERVICE_NAME}\\b`, 'i');
+const EACH_SERVICE_NAME = new RegExp(SERVICE_NAME.source, 'gi');
 
 /** A match for the allowance: `line` is the trimmed source line, `number` is for display. */
-export interface VendorMatch { file: string; kind: string; line: string; number?: number }
+export interface NameMatch { file: string; kind: string; line: string; number?: number }
 
 /**
- * Each occurrence of a vendor name in a string literal, template part or JSX text, one match per occurrence at its own
- * line. The text is read as written; a name built from an escape sequence is recorded at the start of its literal.
+ * Each occurrence of the service name in a string literal, template part or JSX text, one match per occurrence at
+ * its own line. The text is read as written; a name built from an escape sequence is recorded at the start of its
+ * literal.
  */
-export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
-  const found: VendorMatch[] = [];
+export function serviceNameMatchesIn(file: string, source: string): NameMatch[] {
+  const found: NameMatch[] = [];
   const rows = source.split('\n');
   const lineAt = (offset: number) => source.slice(0, offset).split('\n').length;
   const record = (offset: number) => {
@@ -61,17 +30,15 @@ export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
     found.push({ file, kind: 'vendor', line: rows[number - 1].trim(), number });
   };
   const check = (start: number, end: number, text: string) => {
-    const written = [...source.slice(start, end).matchAll(EACH_VENDOR)];
-    if (written.length === 0 && VENDOR.test(text)) record(start);
+    const written = [...source.slice(start, end).matchAll(EACH_SERVICE_NAME)];
+    if (written.length === 0 && SERVICE_NAME.test(text)) record(start);
     for (const match of written) record(start + (match.index ?? 0));
   };
   const parsed = parseSync(file, source);
   if (parsed.errors.length) throw new Error(`${file} does not parse: ${parsed.errors[0].message}`);
   new Visitor({
     Literal(node) {
-      if (typeof node.value === 'string' && !isHostInput(file, source, node.start, node.value)) {
-        check(node.start, node.end, node.value);
-      }
+      if (typeof node.value === 'string') check(node.start, node.end, node.value);
     },
     TemplateLiteral(node) {
       for (const part of node.quasis) check(part.start, part.end, part.value.cooked ?? '');
@@ -83,23 +50,24 @@ export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
 
 const PUBLIC_SOURCE = /^src\/(app|cli|host)\//;
 
-function appVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
-  return files.filter((file) => PUBLIC_SOURCE.test(file)).flatMap((file) => vendorMatchesIn(file, readSource(file)));
+function appNameMatches(files: string[], readSource: (file: string) => string): NameMatch[] {
+  const scanned = files.filter((file) => PUBLIC_SOURCE.test(file));
+  return scanned.flatMap((file) => serviceNameMatchesIn(file, readSource(file)));
 }
 
-interface VendorAllowance extends Omit<VendorMatch, 'number'> {
+interface NameAllowance extends Omit<NameMatch, 'number'> {
   count: number;
   issue?: number;
   decision?: string;
 }
 
-export function appVendorProblems(
+export function serviceNameProblems(
   files: string[],
   readSource: (file: string) => string,
-  allowance: VendorAllowance[],
+  allowance: NameAllowance[],
   options: { decisions: string[]; verified: string[] },
 ): string[] {
-  return allowanceProblems(groupMatches(appVendorMatches(files, readSource)), allowance, options);
+  return allowanceProblems(groupMatches(appNameMatches(files, readSource)), allowance, options);
 }
 
 /** Every TypeScript source under src, with `/` separators. */

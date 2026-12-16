@@ -5,7 +5,7 @@ import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
-import { SERVICE, control } from '../control';
+import { providerNamed, control } from '../control';
 import { causeOf } from './aiFailure';
 import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
@@ -14,7 +14,7 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
+  busy, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -81,7 +81,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     },
   };
   return {
-    ...claudeService({ key: o.key, models: o.models, transport }),
+    ...claudeService({ key: o.key, models: o.models, transport, provider: o.route.provider }),
     inlineTextBytes: (ids: readonly string[]) => documents.textSize(ids, inlineText),
   };
 }
@@ -160,7 +160,7 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
 /** Read one response before the request loop decides whether to retry or renew credentials. */
 async function readReply(
   go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean, provider: Route['provider'],
-  secrets: string[],
+  secrets: string[], who: string,
 ) {
   const signal = callSignal(control.timings.modelCall);
   let reply: Response | undefined;
@@ -173,7 +173,7 @@ async function readReply(
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
       const ended = unreachableError(
-        `${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`,
+        `${who} ${reply ? 'stopped answering' : 'could not be reached'}.`,
         redactedCause(error, secrets),
       );
       throw cutIfStopped(ended, signal);
@@ -193,10 +193,11 @@ function hasRetryDiagnostic(reply: Response): boolean {
 function readCloudText(reply: Response, provider: Route['provider'], signal: AbortSignal): Promise<string> {
   const { status } = reply;
   const authStatus = credentialRefused(status) || permissionDenied(status);
-  // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
+  // A Bedrock error type header already says what happened: the body is read for its words, but only for as long as
+  // one retry wait, so a body that never ends cannot hide the status and the header from the sign-in check (#1886).
   if (authStatus && provider === 'bedrock' && reply.headers.has(BEDROCK_ERROR_HEADER)) {
-    dropBody(reply);
-    return Promise.resolve('');
+    const unread = (error: unknown) => `(its text could not be read: ${causeOf(error)})`;
+    return readDiagnosticText(reply, callSignal(control.timings.aiRetryWait), unread);
   }
   const headerRefuses = status === 400 && provider === 'bedrock' && bedrockAuthFailure(reply, undefined);
   if (authStatus || headerRefuses || hasRetryDiagnostic(reply)) {
@@ -208,18 +209,22 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
   const { url, body, betas } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
+  const who = providerNamed(o.route.provider);
   return retrying(async () => {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential, betas);
     const secrets = secretsOf(credential);
-    const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
+    const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets, who);
     if (!reply) {
-      const error = unreachableError(`${SERVICE} could not be reached.`, trouble);
+      const error = unreachableError(`${who} could not be reached.`, trouble);
       return { kind: 'drop', error, secrets };
     }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
-    const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? ''), secrets);
-    const text = `${SERVICE} said ${reply.status}: ${said}`;
+    // the Bedrock error type header and the body both say what went wrong: keep both
+    const errorType = reply.headers.get(BEDROCK_ERROR_HEADER);
+    const both = errorType && !raw.includes(errorType) ? [errorType, raw].filter(Boolean).join(': ') : raw;
+    const said = withoutSecrets(both, secrets);
+    const text = `${who} said ${reply.status}: ${said}`;
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
       const error = new ModelError(text, said, { status: reply.status });
@@ -237,9 +242,10 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const exact = error.retryAfterMs !== undefined && retryDelayMs(reply.headers) === undefined;
     const after = exact ? error.retryAfterMs : retryDelayMs(reply.headers);
     if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
-    const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
-      status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
-    });
+    const exhausted = unreachableError(
+      `${who} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`),
+      { status: reply.status, providerCode: error.providerCode, retryAfterMs: after },
+    );
     return { kind: 'busy', error: exhausted, after, exact, secrets };
   }, {
     provider: o.route.provider, model,

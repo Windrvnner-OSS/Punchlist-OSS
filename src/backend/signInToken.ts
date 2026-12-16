@@ -11,7 +11,7 @@
  * The token is never logged and never put in an error message.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import { expected } from '../domain/errors';
 import { mergeStopSignals } from '../domain/stopSignals';
 import { noted } from '../ports/errorNotes';
@@ -47,7 +47,9 @@ export function jwtExpiry(token: string): number | null {
 const b64url = (s: string) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
 
 /** the failure a call gets when it has waited for sign-in long enough; the backend retries it like an unreachable service */
-export const signedOut = () => Object.assign(new Error(`Waiting for someone to sign in to ${SERVICE}.`), { code: 'unreachable', signedOut: true });
+export const signedOut = () => Object.assign(
+  new Error(`Waiting for someone to sign in to ${PROVIDER}.`), { code: 'unreachable', signedOut: true },
+);
 
 const capped = new AsyncLocalStorage<number>();
 

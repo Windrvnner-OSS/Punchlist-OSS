@@ -7,7 +7,7 @@ import { ACTIONS } from '../../src/app/actions/all';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { describeCatalog } from '../../src/app/catalog';
 import { inputSchemaOf } from '../../src/app/commandSchema';
-import { VENDOR } from './vendorNamesKit';
+import { SERVICE_NAME } from './vendorNamesKit';
 
 const ALL = CATALOG;
 
@@ -94,20 +94,20 @@ describe('command descriptions', () => {
     }
   });
 
-  it('names no vendor in a description', () => {
-    for (const command of ALL) expect(command.description, command.name).not.toMatch(VENDOR);
+  it('names no default service name in a description, and may name a provider', () => {
+    for (const command of ALL) expect(command.description, command.name).not.toMatch(SERVICE_NAME);
   });
 
   it('generates a JSON Schema for every command without throwing', () => {
     for (const command of ALL) expect(() => inputSchemaOf(command), command.name).not.toThrow();
   });
 
-  it('describes every field of every input, nested fields and fields of array items too, with no vendor name', () => {
+  it('describes every field of every input, nested fields and array items too, with no default service name', () => {
     const missing: string[] = [];
     for (const command of ALL) {
       for (const { path, node } of propertiesOf(inputSchemaOf(command), inputSchemaOf(command), command.name)) {
         const text = typeof node.description === 'string' ? node.description.trim() : '';
-        if (!text || /\n/.test(text) || VENDOR.test(text)) missing.push(path);
+        if (!text || /\n/.test(text) || SERVICE_NAME.test(text)) missing.push(path);
       }
     }
     expect(missing).toEqual([]);

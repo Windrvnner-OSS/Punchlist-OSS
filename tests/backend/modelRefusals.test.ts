@@ -49,12 +49,16 @@ it('100 calls through the model gate see the cap once and leave its concurrency 
   const fetch = vi.fn(async () => Response.json({
     error: { code: 'insufficient_quota', message },
   }, { status: 429, headers: { 'retry-after': '0' } }));
-  const client = openAiService({ base: 'https://models.example', key: 'test-key', models, fetch, maxRetries: 2 });
+  const client = openAiService({
+    base: 'https://models.example', key: 'test-key', models, fetch, maxRetries: 2, provider: 'openai',
+  });
   const limit = modelGate.limit();
   await Promise.all(Array.from({ length: 120 }, async () => {
     const release = await modelGate.acquire();
     try {
-      await expect(client.complete(question)).rejects.toMatchObject({ reason: 'quota', message });
+      await expect(client.complete(question)).rejects.toMatchObject({
+        reason: 'quota', message: `OpenAI said 429: ${message}`,
+      });
     } finally {
       release();
     }

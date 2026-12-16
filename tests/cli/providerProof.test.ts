@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { PROVIDER_NAMES } from '../../src/control';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -217,7 +218,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     const resumed = await pending;
     expect(resumed.code).toBe(0);
     expect(resumed.stderr.trimEnd().split('\n')).toEqual([
-      'Waiting for Intelligence sign-in. Run punchlist login in another terminal or press Ctrl-C.',
+      `Waiting for ${PROVIDER_NAMES[provider]} sign-in. Run punchlist login in another terminal or press Ctrl-C.`,
     ]);
     verifyAnswer(resumed.stdout);
     expect(api.attempts).toHaveLength(2);

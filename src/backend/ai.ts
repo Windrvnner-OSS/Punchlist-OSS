@@ -240,7 +240,7 @@ import { briefInParts } from './dealBrief';
 import { findingLinkIds } from './findingLinks';
 import { memoSourceIds, memoStages, memoUnusable, plain, unid, type MemoFinding, type MemoLine } from './memoStages';
 export { unid } from './memoStages';
-import { SERVICE, control } from '../control';
+import { PROVIDER, control } from '../control';
 import {
   causeOf, emptyReply, failure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
   unreachable, unreadBecause, unreadReply,
@@ -640,7 +640,7 @@ function thrownCheckFailure(error: unknown): Result<never> {
 }
 
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
-const SIGNED_OUT = `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`;
+const SIGNED_OUT = `Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in.`;
 
 /** the items after a part's first that are not in it: what each part of the duplicate check is also shown */
 const unasked = (mine: number[], total: number) => {
@@ -921,9 +921,12 @@ export function nodeAi(o: AiOptions) {
   /** why a `phrase` reply brought no question back, as the run's failure says it when no point gets one */
   const phraseWhy = (cut: boolean | string, reply: { items?: unknown } | null) => {
     // a cut the service reported keeps its own message (decisions: No error is thrown away)
-    if (cut) return `${SERVICE}’s reply was cut off, so nothing was added${typeof cut === 'string' ? ` (${cut})` : ''}`;
-    if (reply && Array.isArray(reply.items)) return `${SERVICE} left a point without a question, so nothing was added`;
-    return `${SERVICE}’s reply could not be read, so nothing was added`;
+    if (cut) {
+      const cause = typeof cut === 'string' ? ` (${cut})` : '';
+      return `${PROVIDER}’s reply was cut off, so nothing was added${cause}`;
+    }
+    if (reply && Array.isArray(reply.items)) return `${PROVIDER} left a point without a question, so nothing was added`;
+    return `${PROVIDER}’s reply could not be read, so nothing was added`;
   };
   /** the entries of a `phrase` reply: each one's place in the call, by its id exactly (#1162), and its text */
   const phraseEntries = (reply: { items?: unknown } | null, ids: string[]) => {
@@ -2782,7 +2785,7 @@ export function nodeAi(o: AiOptions) {
       }
       return reply ? ok({ reply, sent: [] }) : unusableFailure(why.error);
     } catch (error) {
-      return failure(error, `${SERVICE} did not answer`);
+      return failure(error, `${PROVIDER} did not answer`);
     }
   }
 
@@ -2903,7 +2906,7 @@ export function nodeAi(o: AiOptions) {
       try {
         m = await models();
       } catch (e) {
-        return failure(e, `${SERVICE} did not answer`);
+        return failure(e, `${PROVIDER} did not answer`);
       }
       const said = await respondedOn(i.dealId, i.findingId);
       const r = await reassessFinding(i.dealId, { ...f, id: i.findingId }, m, said);
@@ -2957,7 +2960,7 @@ export function nodeAi(o: AiOptions) {
       try {
         tiers = await models();
       } catch (error) {
-        return failure(error, `${SERVICE} did not answer`);
+        return failure(error, `${PROVIDER} did not answer`);
       }
       const evidenceNotes = new Set<string>();
       const notice = (reasons: string[]) => { for (const reason of reasons) evidenceNotes.add(reason); };
@@ -3270,7 +3273,7 @@ export function nodeAi(o: AiOptions) {
       const kind = lost.kind();
       if (items && !answered) {
         if (lost.quota) return comparisonQuota(lost.quota, lost.cause);
-        const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
+        const message = kind === 'unreachable' ? `${PROVIDER} could not be reached.` : UNREAD_REPLY;
         return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
       // parts answer in any order: the pairs come back in the order of the list, whatever it was
@@ -4378,7 +4381,7 @@ export function nodeAi(o: AiOptions) {
     try {
       return ok(await models());
     } catch (e) {
-      return failure(e, `${SERVICE} did not answer`);
+      return failure(e, `${PROVIDER} did not answer`);
     }
   }
   /** an issues-list point that the list numbers nothing is known by its place */
@@ -4802,7 +4805,7 @@ export function nodeAi(o: AiOptions) {
   const COULD_NOT = 'The check could not finish';
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
-  const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
+  const SERVICE_AWAY = `${PROVIDER} can’t be reached. The check resumes once ${PROVIDER} is back.`;
   const mine = new Map<string, Mine>();
   /** who owns this PC's work on each round: the commands waiting on it, or the app (#2009) */
   const ownership = checkOwnership(o.stopping);

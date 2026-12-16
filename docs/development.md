@@ -163,9 +163,9 @@ description. It reports the location and kind without quoting the text. It fails
 
 Use `expectOk` to assert Result success. The `require-expect-ok` lint rule bans raw success assertions on `.ok`.
 
-The vendor-name test checks TypeScript strings and template text under `src/app`, `src/cli` and `src/host`.
+The service-name test checks TypeScript strings and template text under `src/app`, `src/cli` and `src/host` for the
+default service name, which screens take from `names.service`. Provider and model names are allowed: the CLI prints them.
 
-- It skips fixed host protocol and registry inputs.
 - It does not scan connector or control source.
 - It does not sanitize runtime text.
 

@@ -18,7 +18,7 @@ import {
 } from './applyTarget';
 import type { HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
-import { control, SERVICE } from '../control';
+import { control, PROVIDER } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
@@ -2306,7 +2306,7 @@ export class Store {
   private sawSignedOut = false;
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */
   readOnly(): string | null {
-    if (this.state.signin?.out || this.state.signin?.stale) return `Sign in to ${SERVICE} to make changes`;
+    if (this.state.signin?.out || this.state.signin?.stale) return `Sign in to ${PROVIDER} to make changes`;
     return null;
   }
   private netDown() {
